@@ -1,51 +1,24 @@
-# Програмні фабрики · домашнє завдання Fwdays
+# AI software factory
 
-[Умови завдання](assignment.md) · [Картка задачі](task-template.md) · [Пакет доказів](proof-pack.md) · [Самооцінка](checklist.md)
+We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-## Як здати
+**Current state** — Course review and repository setup. The only runnable software here is the original teaching example and the course submission tooling.
 
-Оберіть навчальний або власний проєкт і будь-яку фабрику. Заповніть [самооцінку на сайті](https://koldovsky.github.io/2026-crash-course-software-factories/checklist.html) і завантажте factory-assessment.md у корінь гілки homework свого форку. Відкрийте один PR до main стартового репозиторію. У шаблоні вкажіть ім’я й прізвище за реєстрацією, відеодемо, код або посилання на нього та докази відмови і приймання. Усі коментарі та виправлення залишайте в тому самому PR. [Покрокова інструкція](assignment.md).
+- [Project memory](docs/memory.md) tracks agreed decisions, open questions and the next step.
+- [Course walkthrough](docs/course.md) explains the example, the proposed human decision flow and what to test.
+- [Homework](assignment.md) includes the [task card](task-template.md), [proof pack](proof-pack.md), [self-assessment](checklist.md) and [PR template](.github/pull_request_template.md).
+- [CSV-01](.example/README.md) contains the original example from the starter repository.
 
-Агент автоматично залишить попередній відгук у PR. Зміна опису або новий коміт оновить той самий коментар. Модель бачить лише текст і фрагменти змін. Відео й зовнішні докази перевіряє викладач. Остаточне рішення за ним.
+## Try the first experiment
 
-## Як запустити навчальний приклад CSV-01
-
-Цей стенд необов’язковий для власного проєкту. Для здачі через GitHub достатньо браузера.
-
-Потрібні Git і Node.js 22.13+. Демо не потребує встановлення пакетів, API-ключів чи платних запитів. У батьківській теці виконайте команди нижче. Для здачі роботи створіть власний форк за інструкцією вище.
-
-```sh
-git clone https://github.com/koldovsky/2026-fwdays-software-factories-homework.git starter
-cd starter
-```
-
-Якщо ви вже в корені клону, почніть звідси:
+From the repository root with Node.js 22.13 or newer, run the following. The demo uses two fixed candidates and makes no model calls.
 
 ```sh
-node --test factory.test.mjs
-node target/public.test.mjs
-node factory.mjs demo
+node --test .example/factory.test.mjs review/review.test.mjs
+node .example/target/public.test.mjs
+node .example/factory.mjs demo
 ```
 
-Публічні тести завершуються без повідомлення з кодом 0. Демонстрація бере **дві фіксовані версії** з `control/`, не редагує ваш код і не викликає модель. Перший результат — `REJECTED` (2/2, 0/3), другий — `ACCEPTED` (2/2, 3/3). Обидва очікують людину. Відкрийте надрукований шлях `index.html`. Натисніть SHA, щоб побачити звіт. Файл `.mjs` з тим самим ID — точна копія перевіреної версії.
+Both versions pass the public tests. Why does only one pass acceptance? Open the printed HTML path and select each candidate hash to compare the reports. Look at the requirement and test suite identifiers, then the results and release decision.
 
-## Замість сценарію — власний агент
-
-1. До запуску створіть нові приватні приклади в `control/cases.json`, якщо плануєте оцінювати реального агента. Перші два записи публічні, решта — контрольні. Зафіксуйте їх **до обох порівнюваних прогонів**. Усі приклади зі стартового репозиторію вже відомі слухачам. Файл уже відстежується Git. Не додавайте приватні приклади до комітів і не відкривайте їх агенту.
-2. Збережіть початковий стан. Запустіть `node factory.mjs check 0`. Очікуйте код 1: початкова реалізація зламана. Аргумент `0` означає, що ця спроба не витрачала кошти на модель.
-3. Скопіюйте лише вміст `target/` в окремий робочий простір без доступу до `control/`, `runs/`, секретів чи мережі поза дозволеними сервісами. Окремий каталог без обмежень ОС не забезпечує ізоляції. Якщо немає відповідного середовища, працюйте лише з навчальними даними й позначте це обмеження.
-4. Запустіть Claude Code або інший агент там. Запит: «Прочитай task.md. Назви критерії та запропонуй план. Після погодження зміни тільки parse.mjs, запусти node public.test.mjs і покажи diff та межі перевірки». Збережіть очищений журнал. Для повторної спроби дайте лише статус та кількість пройдених кейсів. Обмежтеся двома спробами.
-5. Перегляньте diff. Перенесіть лише довірену реалізацію в `target/parse.mjs`. Виконайте `node factory.mjs check` або `node factory.mjs check 0.12`, якщо **фактична** вартість цієї спроби становила $0.12. Без ціни dashboard показує «н/д». Не підставляйте нуль замість невідомого.
-6. Порівняйте обидва JSON у `runs/check/`. Додайте висновок незалежного рев’юера за [шаблоном](proof-pack.md). Перевірте, чи збігається SHA з розглянутою версією. `ACCEPTED` означає лише успіх перевірок, автоматичного релізу немає.
-
-## Експерименти
-
-- Створіть порожній файл `STOP` у корені, повторіть `check`, потім приберіть цей файл. Наступний етап не почнеться, статус `NOT_EARNED`. Уже запущений процес має тайм-аут 3 с на групу тестів.
-- Порівняйте `control/broken.mjs` із `control/fixed.mjs`. Чому перевірка лише кількості рядків пропустить помилку? Додайте свій приклад до нової серії та повторіть обидва прогони.
-- Для власного проєкту замініть контракт, приклади, адаптер запуску й ідентифікатор CSV-01. Укажіть у [картці задачі](task-template.md), як визначається одна прийнята зміна. Тут за одиницю взято унікальний SHA прийнятого файла в межах однієї серії. У продукті використовуйте ID завершеної вимоги або PR. У чисельник включайте всі спроби, перевірки та рев’ю за той самий період.
-
-## Межі довіри
-
-Це локальний навчальний стенд для відомого коду. **Не запускайте неперевірений код на робочій машині.** Node `--permission` не є захищеною пісочницею. Немає мережевої ізоляції, перевірки підписів, захисту від підміни історії чи автентифікації рев’юера. Виконувана функція бачить тестові входи, але порівняння з еталонами виконує батьківський процес. Помилка читання контрольних файлів зупинить CLI до створення звіту. Довіряйте лише новому звіту для конкретного SHA та коду завершення. Для стороннього коду потрібен окремий одноразовий runner з обмеженими ресурсами й вихідними з’єднаннями, без доступу до ключів і запису в Store.
-
-Авторські приклади для порівняння: [project-factory](https://github.com/koldovsky/project-factory) і [project-factory-next](https://github.com/koldovsky/project-factory-next). Перед повторним використанням перевірте ліцензію кожного репозиторію.
+Generated reports stay under `.example/runs/` and are ignored by Git. The example is suitable for the supplied teaching fixtures. It provides no production isolation for untrusted code.
