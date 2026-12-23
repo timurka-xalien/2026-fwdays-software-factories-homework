@@ -183,6 +183,70 @@ namespace Factory.Module.Verification.Persistence.Migrations
                             t.ExcludeFromMigrations();
                         });
                 });
+
+            modelBuilder.Entity("Factory.Module.Verification.Contracts.VerificationReport", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<string>("CandidateSha")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("candidate_sha");
+
+                    b.Property<string>("CheckerVersion")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("checker_version");
+
+                    b.Property<Guid>("ConfigurationVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("configuration_version_id");
+
+                    b.Property<string>("EvidencePath")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("evidence_path");
+
+                    b.Property<string>("EvidenceSha256")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("evidence_sha256");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<string>("RequirementsVersion")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("requirements_version");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.Property<string>("Verdict")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("verdict");
+
+                    b.HasKey("AttemptId");
+
+                    b.HasIndex("TaskId");
+
+                    b.ToTable("reports", "verification");
+                });
 #pragma warning restore 612, 618
         }
     }

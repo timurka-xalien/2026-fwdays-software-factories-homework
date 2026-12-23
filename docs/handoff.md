@@ -1,6 +1,6 @@
 # Implementation handoff
 
-**Resume at [Step 8](#step-8--worktrees-and-independent-verification)**. The controller now runs deterministic mock attempts and recovers quota decisions. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
+**Resume at [Step 9](#step-9--claude-code-cli)**. The controller now checks a pinned synthetic commit independently and handles its verdict. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 
@@ -61,7 +61,15 @@ The build was clean, the API returned HTTP 200, and offline tests passed 13 and 
 
 ## Step 8 · worktrees and independent verification
 
-Proposed first experiment — create a disposable synthetic Git repository with an implementation worktree. Leave a required source file untracked. Record the candidate SHA and run the same build in a fresh verification worktree at that SHA. Preserve evidence of the missing file failure, commit the fix and verify the new SHA independently. Tie each verdict to its SHA and requirement and checker versions. A mock completion alone supplies no acceptance evidence. Keep KBD-01, live provider calls, remote pushes and paid usage out of this rehearsal.
+The owner selected a factory-owned .NET build and exact output check. [Reproduce the experiment](../README.md#check-independent-verification) with Git on PATH. The [candidate review](architecture.md#step-8-candidate-review) uses explicit capture and check calls, an external project, one automatic report per attempt and a durable verdict. It retains implementation edits across retries and checks each saved SHA independently. The harness supplies a temporary repository. The controller has no unattended verification worker or live repository binding yet.
+
+Build passed with zero warnings and errors. The API returned HTTP 200. Offline tests passed 15 and skipped 31. The full rehearsal verified 16 tables and passed 46 tests with no skips. Local output was correct with an untracked source file. The clean build rejected the first commit with CS2001, then passed the second despite a later commit on the task branch. An extra newline failed the check. Unavailable input and modified evidence each led to `NeedsReview`. Publication failure kept the checkout for inspection. The temporary server and repositories were removed. The global EF tool still warns about its older patch version.
+
+## Step 9 · Claude Code CLI
+
+Proposed first slice — exercise launch, file capture, exit and restart against a local CLI stand-in before any live call. Keep Step 7's pure mock inside its existing transaction. A real process needs a separate launch boundary and the [agreed recovery checks](run-history.md#agreed-local-restart-policy). Discuss the first unresolved adapter decision with the owner. Recheck current official CLI and billing documentation before live integration.
+
+The Step 8 checker only understands the synthetic two-file fixture. It runs under the same Windows identity. A live run needs the [preconditions below](#before-any-live-product-run), a protected KBD-01 checker and a decision about provider authorization. No live run is approved.
 
 ## Proposed sequence after setup
 
@@ -72,7 +80,7 @@ Proposed first experiment — create a disposable synthetic Git repository with 
 | 5 | Project registration and configuration versions implemented | A saved version ID recovered v2 after v3 restored v1 values |
 | 6 | Workflow and human decisions implemented | A pending question survived a process restart and concurrent answers scheduled one continuation |
 | 7 | Deterministic mock execution implemented | The same quota question survived restart and duplicate switch answers resumed once |
-| 8 | Add worktrees and independent verification | A missing untracked file fails the clean build at the candidate SHA |
+| 8 | Worktrees and independent verification implemented | The incomplete commit failed, the fixed SHA passed and a later commit stayed unverified |
 | 9 | Integrate Claude Code CLI | Run the approved KBD-01 scenario and save evidence for both candidates |
 | 10 | Adapt Factory Control Room | A person can inspect the task and resolve a pending decision |
 | 11 | Demonstrate KBD-01 end to end | Reproduce the rejection and acceptance through the factory |

@@ -16,7 +16,8 @@ public interface ITaskWorkflow
 public enum HumanAnswer { Continue = 1, Cancel, WaitForReset, SwitchProvider, Stop }
 public enum WorkflowStatus
 {
-    WaitingForHuman, Ready, Cancelled, AwaitingOutcome, WaitingForReset, Stopped, Blocked, MockCompleted
+    WaitingForHuman, Ready, Cancelled, AwaitingOutcome, WaitingForReset, Stopped, Blocked, MockCompleted,
+    AwaitingVerification, Verified, NeedsReview
 }
 public enum AnswerResult { Applied, AlreadyResolved, QuestionNotFound, ProjectInactive, AnswerNotAllowed }
 public enum QuestionKind { Start, Quota }
@@ -24,6 +25,6 @@ public enum QuestionKind { Start, Quota }
 public sealed record TaskCheckpoint(
     Guid TaskId, Guid ProjectId, Guid StartVersionId, DateTimeOffset StartedAt,
     Guid QuestionId, string Question, HumanDecision? Decision, WorkflowStatus Status,
-    QuestionKind Kind, Guid? LastAttemptId, bool CanSwitchProvider);
+    QuestionKind Kind, Guid? LastAttemptId, bool CanSwitchProvider, string? CandidateSha);
 
 public sealed record HumanDecision(HumanAnswer Answer, Guid ConfigurationVersionId, DateTimeOffset AnsweredAt);

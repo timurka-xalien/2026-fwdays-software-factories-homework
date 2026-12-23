@@ -49,7 +49,8 @@ internal sealed class TaskWorkflow(WorkflowDbContext db, IProjectRegistry projec
         return new(task.Id, task.ProjectId, task.StartVersionId, task.StartedAt, question.Id, question.Prompt,
             decision is null ? null : new HumanDecision(decision.Answer, decision.ConfigurationVersionId, decision.AnsweredAt),
             task.Status, question.AfterAttempt == 0 ? QuestionKind.Start : QuestionKind.Quota,
-            task.Continuations.Where(c => c.AttemptId != null).MaxBy(c => c.Number)?.AttemptId, canSwitch);
+            task.Continuations.Where(c => c.AttemptId != null).MaxBy(c => c.Number)?.AttemptId, canSwitch,
+            task.LatestRequest?.CandidateSha);
     }
 
     public async Task<AnswerResult> AnswerAsync(Guid taskId, Guid questionId, HumanAnswer answer,

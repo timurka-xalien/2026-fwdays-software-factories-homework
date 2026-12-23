@@ -2,7 +2,7 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-**Step 7 · deterministic mock execution.** The controller can [recover a quota checkpoint](#check-mock-execution), apply a human decision once and explain why it denied a retry. The runner is synthetic. Live agents and independent verification are still to come.
+**Step 8 · independent verification.** The [synthetic rehearsal](#check-independent-verification) shows how a working local build can hide an incomplete commit. Workflow pins a SHA, Verification checks it in a fresh worktree and Workflow acts on the evidence. No live agent runs.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
 - [Project memory](docs/memory.md) tracks agreed decisions, open questions and the next step.
@@ -63,7 +63,7 @@ dotnet build Factory.slnx
 dotnet test Factory.slnx --no-build
 ```
 
-Expect thirteen passing cases offline. Four check module visibility, five check persistence, two check messaging, one checks project input and one checks that an omitted answer cannot grant permission. Each visibility test checks that it selected the module's internal context. Twenty-seven [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
+Expect fifteen passing cases offline with Git on PATH. Four check module visibility, five check persistence, two check messaging, one checks project input and one checks that an omitted answer cannot grant permission. The other two check Git workspace reuse and commit IDs. Each visibility test checks that it selected the module's internal context. Thirty-one [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
 
 To reproduce the control failure, change [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
 
@@ -80,9 +80,9 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1
 ```
 
-The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Projects adds `projects` and `configuration_versions`. Execution adds `attempts`. Workflow adds `tasks`, `questions`, `human_decisions` and `continuations`. Infrastructure adds `inbox`, `outbox` and `event_log`.
+The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Projects adds `projects` and `configuration_versions`. Execution adds `attempts`. Workflow adds `tasks`, `questions`, `human_decisions` and `continuations`. Verification adds `reports`. Infrastructure adds `inbox`, `outbox` and `event_log`.
 
-On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final fifteen tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
+On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final sixteen tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
 
 For future migrations use the owning project with `--startup-project src/Factory.Api`, `--context <Name>DbContext` and `--output-dir Persistence/Migrations`. Change the generated migration class to `internal` before rerunning the visibility checks.
 
@@ -95,7 +95,7 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 ```
 
-Expect nine architecture, eight messaging, six Projects and seventeen Workflow tests to pass with no skips. The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
+Expect nine architecture, eight messaging, six Projects and twenty-three Workflow tests to pass with no skips. The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
 
 | Interruption or duplicate | Check after recovery |
 | --- | --- |
@@ -160,6 +160,29 @@ The [mock scenarios](tests/Factory.WorkflowTests/MockExecutionTests.cs) also dri
 | Lower a five-attempt limit to two after three failures, then restore five | Request four cites v2 and has no attempt ID. Restoring five leaves it blocked. |
 
 The [mock worker](src/Factory.Api/MockExecutionWorker.cs) requires a configured database and explicit `Factory__EnableMockExecution=true`. Leave it off outside a synthetic database. When enabled it polls all ready tasks and pending mock attempts there every two seconds. The tests supply their own settings. The mock never starts a CLI. `MockCompleted` supplies no verification verdict.
+
+## Check independent verification
+
+Use Git on PATH, the stable .NET 10 SDK and the [PostgreSQL rehearsal prerequisites](#check-migration-ownership). Run from the Git root.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
+```
+
+[CandidateReviewTests](tests/Factory.WorkflowTests/CandidateReviewTests.cs) uses a temporary repository with no remote. The test drives explicit in-process calls and supplies synthetic commits in place of an agent. The API does not automatically build repositories.
+
+| What changes | What the factory can conclude |
+| --- | --- |
+| The implementation worktree has an untracked `Message.cs` | The local build prints exactly `ready`. No report exists. |
+| Only `Program.cs` is committed | The first clean checkout fails with `CS2001`. Its report survives checkout removal. Workflow queues a retry subject to the current settings. |
+| The retry commits `Message.cs` | A new checkout at the second SHA builds and emits the five expected bytes. Only this SHA is verified. |
+| The task branch advances again before the second check runs | The recorded second SHA still gets the verdict. The later commit has no verdict. |
+| A program prints an extra newline | The process exits successfully. Verification rejects its output. |
+| The commit is unavailable or the evidence changes before delivery | Workflow enters `NeedsReview` and schedules no retry. |
+| Publishing the result fails | No report or outgoing verdict commits. The checkout remains available and another check uses a fresh directory. |
+
+The tests remove their disposable repository, evidence and database at teardown. For the handling of real evidence and the limits of this rehearsal, see [verification history](docs/run-history.md#step-8-verification-evidence).
 
 ## Try the first experiment
 

@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** Step 7 is implemented and tested on `homework`. The mock settings scope and physical schema names are provisional. Next is [Step 8](handoff.md#step-8--worktrees-and-independent-verification), worktrees and independent verification.
+**Resume here.** Step 8 is implemented and tested on `homework`. Next is [Step 9](handoff.md#step-9--claude-code-cli), the first CLI adapter. Start offline. The mock settings scope and physical schema names remain provisional.
 
 ## Agreed with the owner
 
@@ -90,7 +90,7 @@ Use linked Git worktrees from the first version. Keep agent edits separate from 
 - An authorized retry [continues in place](run-history.md#agreed-recovery-of-uncommitted-edits). Preserve staged, unstaged and untracked files for the next agent to inspect. Skip automatic snapshots and checkpoint commits.
 - For each candidate commit, create a fresh verification worktree at the exact recorded SHA. Build and test there. Persist the evidence before removing the verification worktree. A verdict applies only to the tested SHA.
 
-Proposed test — leave a required source file untracked in the implementation worktree. Confirm the clean verification build catches its absence and blocks acceptance. Keep this separate from the KBD-01 whole-line conversion defect.
+The owner chose a factory-owned .NET build and exact output check for the Step 8 synthetic rehearsal. The [missing source experiment](../README.md#check-independent-verification) is separate from the KBD-01 whole-line conversion defect.
 
 ## Agreed Git and PR workflow
 
@@ -197,11 +197,19 @@ The solution built with zero warnings and errors. The API returned HTTP 200 and 
 
 Step 6 left continuation consumption and quota choices to Step 7. Archival policy for outstanding work remains open.
 
-## Current checkpoint · Step 7 deterministic mock execution
+## Step 7 · deterministic mock execution
 
 [Workflow dispatch](architecture.md#step-7-dispatch-and-recovery) reconciles existing registrations before applying current settings to new attempts. Execution registers work independently. Its mock processor stages an outcome, Outbox message and EventLog entry together. Workflow handles the durable event and owns the quota decision. The opt-in worker uses only synthetic subscriptions. The provisional settings are attempt limit, billing, quota policy and a default-off secondary mock subscription. No real provider permission or paid use follows from them.
 
 The build had zero warnings and errors. The API returned HTTP 200 and `Healthy`. Offline tests passed 13 and skipped 27. The [full PostgreSQL rehearsal](../README.md#check-mock-execution) verified fifteen tables and passed all 40 tests. A populated Step 6 upgrade retained pending, ready and cancelled tasks. Restart recovered the same quota question and two switch answers created one secondary attempt. Losing the registration acknowledgement, retrying publication and competing processors preserved one outcome. After three failures under v1, a fourth request was denied under v2 and stayed blocked under v3. Revoking a switch before dispatch prevented the secondary attempt. The temporary server stopped and was removed. No persistent database, model or external agent was used.
+
+## Current checkpoint · Step 8 independent verification
+
+[Candidate review](architecture.md#step-8-candidate-review) captures the full task commit in Workflow, verifies it in a new detached worktree and publishes a durable `CandidateChecked` event. Verification preserves the report, configuration, requirement and checker versions and [evidence digest](run-history.md#step-8-verification-evidence). Workflow checks that evidence before acting. The synthetic expected output is exactly `ready`.
+
+Verified a clean build with no warnings, HTTP 200 `Healthy`, 15 offline tests passed with 31 skipped, and all 46 tests passed with 16 tables in the [full rehearsal](../README.md#check-independent-verification). The untracked file hid a missing source locally. The first commit failed with CS2001 after reopening services. The repaired SHA passed even after the branch advanced. The next commit remained unverified. An extra newline failed, an unavailable commit and damaged evidence each paused for review, and a publication rollback retained the checkout. The disposable cluster and Git fixtures were removed.
+
+The harness supplies the trusted repository and drives capture and verification explicitly. No live agent, remote push or persistent database was used. Same-user worktrees do not enforce security boundaries. Review resolution, process recovery and live project authorization remain open.
 
 ## Open decisions
 
@@ -211,4 +219,4 @@ The build had zero warnings and errors. The API returned HTTP 200 and `Healthy`.
 
 ## Next session
 
-Use a disposable synthetic repository for [Step 8](handoff.md#step-8--worktrees-and-independent-verification). Keep KBD-01 for the factory to implement. Confirm the provisional settings and schema names before persistent use.
+Start [Step 9](handoff.md#step-9--claude-code-cli) with a controlled CLI stand-in. Keep KBD-01 for the factory to implement. Confirm the provisional settings and schema names before persistent use.

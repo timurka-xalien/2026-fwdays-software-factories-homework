@@ -125,6 +125,16 @@ Once the previous processes have stopped, external effects are reconciled and Wo
 
 This keeps retries simple. If the next attempt overwrites an uncommitted edit, the logs may be insufficient to reconstruct it. PostgreSQL checkpoints and per-attempt execution logs remain in place. Independent verification still checks only the exact committed candidate in a fresh worktree.
 
+## Step 8 verification evidence
+
+[Reproduce the synthetic run](../README.md#check-independent-verification). The fixed requirement `synthetic-output/v1` expects exactly `ready` on stdout. [Checker](../src/Factory.Module.Verification/Features/SyntheticCheck.cs) `two-file-dotnet/v1` builds `Program.cs` and `Message.cs` using an externally generated .NET 10 project with no package sources. The same check can run locally for feedback. Only Verification publishes the result from a clean detached checkout.
+
+Follow `workflow.continuations.attempt_id` to `verification.reports` and the `CandidateChecked` event. Compare `candidate_sha`, the versions of the requirements and checker, the configuration at capture and the configuration at verdict delivery. A task branch may already have moved. A consumer must match the intended commit to the verified SHA before acting on that verdict.
+
+Each check writes a new JSON file outside both worktrees. PostgreSQL stores the path, SHA-256 digest, identities, verdict and reason. A single save commits the report, EventLog and Outbox. The file write precedes this transaction. A rollback can leave a file and checkout for inspection. Cleanup uses Git without force after a successful save. The tests verify evidence after checkout removal and discard their entire fixture at teardown.
+
+**Limits.** Windows processes share the same identity and Git metadata. The child environment omits controller credentials, but the code still runs with the owner's filesystem and network access. The hash detects changes relative to the stored digest. It does not protect a database or evidence directory that the writer can also modify. Use only the controlled synthetic fixture. Private checks, storage permissions, resource limits and evidence retention need separate validation before live use.
+
 ## First recovery experiment
 
 Run the deliberately broken KBD-01 implementation. Capture its prefix mismatch, candidate snapshot, check version and report. Let the CLI exit. Restart the controller and retrieve the original rejection by task ID. Run the fixed candidate under the same checks. Both attempts and their respective evidence should remain accessible after cleanup.

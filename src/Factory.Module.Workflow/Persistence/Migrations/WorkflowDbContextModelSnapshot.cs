@@ -194,6 +194,10 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("attempt_id");
 
+                    b.Property<string>("CandidateSha")
+                        .HasColumnType("text")
+                        .HasColumnName("candidate_sha");
+
                     b.Property<string>("DeniedBecause")
                         .HasColumnType("text")
                         .HasColumnName("denied_because");
@@ -226,6 +230,14 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid")
                         .HasColumnName("task_id");
+
+                    b.Property<Guid?>("VerdictVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("verdict_version_id");
+
+                    b.Property<Guid?>("VerificationVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("verification_version_id");
 
                     b.HasKey("RequestId");
 

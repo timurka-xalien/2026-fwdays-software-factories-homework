@@ -60,4 +60,7 @@ internal sealed class Continuation
     public Reaction? Reaction { get; set; }
     public Guid? ReactionVersionId { get; set; }
     public Guid? ResetVersionId { get; set; }
+    public string? CandidateSha { get; set; }
+    public Guid? VerificationVersionId { get; set; }
+    public Guid? VerdictVersionId { get; set; }
 }

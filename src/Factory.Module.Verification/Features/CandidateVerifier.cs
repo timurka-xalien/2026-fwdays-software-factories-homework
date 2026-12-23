@@ -1,0 +1,122 @@
+using System.ComponentModel;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Factory.Infrastructure.Local;
+using Factory.Infrastructure.Messaging;
+using Factory.Module.Verification.Contracts;
+using Factory.Module.Verification.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using static Factory.Infrastructure.Local.LocalRepository;
+
+namespace Factory.Module.Verification.Features;
+
+internal sealed class CandidateVerifier(VerificationDbContext db, ISyntheticCheck check,
+    ILogger<CandidateVerifier> logger) : ICandidateVerifier
+{
+    public Task<VerificationReport?> FindAsync(Guid attemptId, CancellationToken token)
+        => db.Reports.AsNoTracking().SingleOrDefaultAsync(r => r.AttemptId == attemptId, token);
+
+    public async Task<VerificationReport> VerifyAsync(LocalRepository repository, VerificationRequest request,
+        CancellationToken token)
+    {
+        RequireCommitId(request.CandidateSha);
+        if (await FindAsync(request.AttemptId, token) is { } existing)
+        {
+            if (existing.ProjectId != request.ProjectId || existing.TaskId != request.TaskId ||
+                existing.CandidateSha != request.CandidateSha || existing.ConfigurationVersionId != request.ConfigurationVersionId)
+                throw new InvalidOperationException("Attempt already checked with different inputs.");
+            return existing;
+        }
+
+        var id = Guid.NewGuid().ToString("N");
+        var directory = Path.Combine(repository.Root, "checks", id);
+        var created = false;
+        CheckResult result;
+        try
+        {
+            await GitAsync(repository.Owner, token, "worktree", "add", "--detach", directory, request.CandidateSha);
+            created = true;
+            await RequireCleanCheckoutAsync(repository, directory, request.CandidateSha, token);
+            result = await check.RunAsync(directory, token);
+            await RequireCleanCheckoutAsync(repository, directory, request.CandidateSha, token);
+        }
+        catch (Exception error) when (error is IOException or Win32Exception or TimeoutException or UnauthorizedAccessException)
+        {
+            result = new(Verdict.Inconclusive, error.GetType().Name);
+        }
+
+        // Failed publication must leave the worktree available for investigation.
+        var report = await SaveReportAsync(repository, id, request, result, token);
+        if (created)
+        {
+            try
+            {
+                await RequireCleanCheckoutAsync(repository, directory, request.CandidateSha, token);
+                await GitAsync(repository.Owner, token, "worktree", "remove", directory);
+            }
+            catch (Exception error) when (error is IOException or Win32Exception or TimeoutException or UnauthorizedAccessException)
+            {
+                logger.LogWarning("Retained verification worktree {CheckId} for manual inspection.", id);
+            }
+        }
+        return report;
+    }
+
+    private static async Task RequireCleanCheckoutAsync(LocalRepository repository, string directory, string sha,
+        CancellationToken token)
+    {
+        await repository.ValidateWorktreeAsync(directory, token);
+        if (await GitAsync(directory, token, "rev-parse", "HEAD") != sha ||
+            await GitAsync(directory, token, "rev-parse", "--abbrev-ref", "HEAD") != "HEAD" ||
+            await GitAsync(directory, token, "status", "--porcelain", "--ignored") != "")
+            throw new IOException("Unexpected verification checkout.");
+    }
+
+    private async Task<VerificationReport> SaveReportAsync(LocalRepository repository, string id,
+        VerificationRequest request, CheckResult result, CancellationToken token)
+    {
+        var path = Path.Combine(repository.Root, "evidence", id + ".json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            request, SyntheticCheck.RequirementsVersion, SyntheticCheck.CheckerVersion, result
+        });
+        await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            await file.WriteAsync(bytes, token);
+            file.Flush(flushToDisk: true);
+        }
+        var report = new VerificationReport(request.AttemptId, request.ProjectId, request.TaskId,
+            request.ConfigurationVersionId, request.CandidateSha, SyntheticCheck.RequirementsVersion,
+            SyntheticCheck.CheckerVersion, result.Verdict, result.Reason, DateTimeOffset.UtcNow, path,
+            Convert.ToHexString(SHA256.HashData(bytes)));
+        try
+        {
+            db.Reports.Add(report);
+            var context = new EventContext(request.ProjectId, request.TaskId, request.TaskId, request.AttemptId,
+                request.AttemptId, request.ConfigurationVersionId);
+            EventWriter.StageForPublication(db, new CandidateChecked(report.CandidateSha, report.RequirementsVersion,
+                report.CheckerVersion, report.Verdict), context);
+            await db.SaveChangesAsync(token);
+            return report;
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    public async Task<bool> EvidenceIntactAsync(VerificationReport report, CancellationToken token)
+    {
+        try
+        {
+            await using var file = File.OpenRead(report.EvidencePath);
+            return Convert.ToHexString(await SHA256.HashDataAsync(file, token)) == report.EvidenceSha256;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+}

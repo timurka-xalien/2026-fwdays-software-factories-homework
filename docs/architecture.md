@@ -153,7 +153,17 @@ After an interruption, Workflow requests [verification of a recovered candidate]
 
 In the planned [KBD-01 experiment](KBD-01.md), the agent may finish successfully while the converter changes the prefix in `Hello Ghbdtn`. Execution reports a completed attempt. Verification rejects that commit because the required output is `Hello Привет`. Workflow decides whether to request a fix.
 
-The module boundary assigns responsibility for the verdict. Protecting private checks and evidence requires separate access controls. Whether Verification uses Execution to launch check processes remains open.
+The module boundary assigns responsibility for the verdict. Protecting private checks and evidence requires separate access controls. Whether Verification uses Execution to launch live project checks remains open.
+
+#### Step 8 candidate review
+
+The owner selected a factory-owned build and exact output check for the rehearsal. [Execution](../src/Factory.Module.Execution/Features/ImplementationWorkspace.cs) opens one linked worktree on `factory/<task-id>` from a supplied base SHA. Reopening checks the repository, branch and base ancestry without resetting the index or files. The harness writes synthetic source and commits through Git. The mock runner still only reports an execution outcome.
+
+1. [Workflow](../src/Factory.Module.Workflow/Features/CandidateReview.cs) reads the assigned branch's HEAD for a completed mock attempt. It saves the full SHA and current settings version on that continuation and enters `AwaitingVerification`. Repeating capture for that attempt cannot replace the saved SHA.
+2. An explicit `CheckAsync` resumes from the database, including in a fresh service provider. [Verification](../src/Factory.Module.Verification/Features/CandidateVerifier.cs) creates a detached worktree at the saved SHA, checks its identity and cleanliness before and after the run, and saves [evidence](run-history.md#step-8-verification-evidence). Git, build and run happen outside database transactions.
+3. [Workflow's subscriber](../src/Factory.Module.Workflow/Features/CandidateCheckedHandler.cs) matches the pending attempt, SHA, configuration and report to the event, then reads current project settings and checks evidence integrity. A pass sets `Verified` for the recorded commit. A failure schedules work for the usual dispatch checks. Inconclusive results or lost evidence put the task in `NeedsReview`. An inactive project blocks progress. Neither a merge nor another model call follows from a pass.
+
+These are explicit in-process rehearsal calls. The registered project has no repository binding or configurable checker yet. The caller supplies the controlled repository. There is one automatic report per attempt. Deliberate rechecks, a review resolution command, unattended dispatch and live CLI recovery remain future work.
 
 ## Agreed database boundaries
 
