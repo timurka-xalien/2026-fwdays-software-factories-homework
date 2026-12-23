@@ -11,5 +11,6 @@
     <Project Path="tests/Factory.ArchitectureTests/Factory.ArchitectureTests.csproj" />
     <Project Path="tests/Factory.MessagingTests/Factory.MessagingTests.csproj" />
     <Project Path="tests/Factory.ProjectsTests/Factory.ProjectsTests.csproj" />
+    <Project Path="tests/Factory.WorkflowTests/Factory.WorkflowTests.csproj" />
   </Folder>
 </Solution>

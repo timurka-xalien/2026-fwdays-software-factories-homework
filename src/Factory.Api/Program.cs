@@ -5,19 +5,30 @@ using Factory.Module.Projects;
 using Factory.Module.Verification;
 using Factory.Module.Workflow;
 
-var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddHealthChecks();
+var app = FactoryHost.Build(args);
+await app.RunAsync();
 
-var connectionString = builder.Configuration.GetConnectionString("Factory");
-builder.Services.AddInfrastructure(connectionString);
-builder.Services.AddProjects(connectionString);
-builder.Services.AddExecution(connectionString);
-builder.Services.AddVerification(connectionString);
-builder.Services.AddWorkflow(connectionString);
-if (!string.IsNullOrWhiteSpace(connectionString))
-    builder.Services.AddHostedService<OutboxWorker>();
+namespace Factory.Api
+{
+    public static class FactoryHost
+    {
+        public static WebApplication Build(string[] args)
+        {
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddHealthChecks();
 
-var app = builder.Build();
-app.MapHealthChecks("/health");
+            var connectionString = builder.Configuration.GetConnectionString("Factory");
+            builder.Services.AddInfrastructure(connectionString);
+            builder.Services.AddProjects(connectionString);
+            builder.Services.AddExecution(connectionString);
+            builder.Services.AddVerification(connectionString);
+            builder.Services.AddWorkflow(connectionString);
+            if (!string.IsNullOrWhiteSpace(connectionString))
+                builder.Services.AddHostedService<OutboxWorker>();
 
-app.Run();
+            var app = builder.Build();
+            app.MapHealthChecks("/health");
+            return app;
+        }
+    }
+}

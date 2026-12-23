@@ -2,7 +2,7 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-**Step 5 · project configuration history.** Projects can register and archive projects, change settings and retrieve the [exact configuration](#check-project-history) behind a decision. Workflow, agent execution and independent verification are still to come.
+**Step 6 · human decisions.** Workflow can save a [pending question](#check-human-decisions), recover it after a controller restart and record a single continuation when the owner chooses Continue. Agent execution and independent verification are still to come.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
 - [Project memory](docs/memory.md) tracks agreed decisions, open questions and the next step.
@@ -28,7 +28,7 @@ In another PowerShell window, run `Invoke-RestMethod http://127.0.0.1:5080/healt
 
 ### Why the reference points one way
 
-The solution lists six production projects and three test projects. Inspect the direct production references with PowerShell.
+The solution lists six production projects and four test projects. Inspect the direct production references with PowerShell.
 
 ```powershell
 Get-ChildItem src -Directory | ForEach-Object {
@@ -63,7 +63,7 @@ dotnet build Factory.slnx
 dotnet test Factory.slnx --no-build
 ```
 
-Expect twelve passing cases offline. Four check module visibility, five check persistence, two check messaging and one checks project input. Each visibility test checks that it selected the module's internal context. Eleven [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
+Expect thirteen passing cases offline. Four check module visibility, five check persistence, two check messaging, one checks project input and one checks that an omitted answer cannot grant permission. Each visibility test checks that it selected the module's internal context. Seventeen [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
 
 To reproduce the control failure, change [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
 
@@ -80,9 +80,9 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1
 ```
 
-The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Projects adds `projects` and `configuration_versions`. Infrastructure adds `inbox`, `outbox` and `event_log`.
+The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Projects adds `projects` and `configuration_versions`. Workflow adds `tasks`, `human_decisions` and `continuations`. Infrastructure adds `inbox`, `outbox` and `event_log`.
 
-On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final ten tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
+On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final thirteen tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
 
 For future migrations use the owning project with `--startup-project src/Factory.Api`, `--context <Name>DbContext` and `--output-dir Persistence/Migrations`. Change the generated migration class to `internal` before rerunning the visibility checks.
 
@@ -95,7 +95,7 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 ```
 
-Expect nine architecture, eight messaging and six Projects tests to pass with no skips. The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
+Expect nine architecture, eight messaging, six Projects and seven Workflow tests to pass with no skips. The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
 
 | Interruption or duplicate | Check after recovery |
 | --- | --- |
@@ -118,7 +118,23 @@ Use the [full rehearsal](#check-event-delivery) above. [ConfigurationTests](test
 | Lower the limit to two and change quota handling to `Stop` | Looking up v2 by project and version ID still returns two and `Stop`. |
 | Restore the original values | The current read returns v3 with the same settings as v1 and a distinct ID. |
 
-Other cases force a failed first version, race two editors, archive a project and attempt to rewrite stored history. The numbers are test inputs. A [real retry decision](docs/run-history.md#configuration-history) requires Workflow.
+Other cases force a failed first version, race two editors, archive a project and attempt to rewrite stored history. The numbers are test inputs. A [real retry decision](docs/run-history.md#configuration-history) still requires attempt history.
+
+## Check human decisions
+
+Run the [full rehearsal](#check-event-delivery) with `-IncludeTests`. The [restart test](tests/Factory.WorkflowTests/ControllerRestartTests.cs) starts the API host on a random loopback port in a child process. It saves a task, reads the committed checkpoint, kills that child and starts the host in the test process. Compare the task and question IDs, start time, version and prompt across the restart. There should be zero continuations until the answer arrives.
+
+The [decision tests](tests/Factory.WorkflowTests/HumanDecisionTests.cs) exercise the [Workflow contract](src/Factory.Module.Workflow/Contracts/ITaskWorkflow.cs) directly.
+
+| Action | Expected durable outcome |
+| --- | --- |
+| Submit Continue twice with both requests waiting at the database | One `Applied`, one `AlreadyResolved`, one decision and one continuation |
+| Choose Cancel under v2, restore the original settings as v3 and send a late Continue | The task stays cancelled, cites v2 and has no continuation |
+| Send another task's question ID or try to resume an archived project | The checkpoint remains pending |
+| Force the continuation insert to fail | The answer rolls back too. A retry reads current settings and schedules one continuation. |
+| Reuse the same service after a failed Continue | Saving another task leaves the original question pending. The owner can still cancel it. |
+
+This checkpoint has a single question. `Ready` means Workflow has recorded work to resume. Step 7 will exercise the handoff to a deterministic mock. There are no human decision HTTP routes, dashboard controls or agent launches yet.
 
 ## Try the first experiment
 

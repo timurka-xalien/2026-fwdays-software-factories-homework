@@ -84,6 +84,24 @@ Keep the following rules together so every path through the controller enforces 
 
 These rules hold across execution attempts and controller restarts.
 
+#### Step 6 human checkpoint
+
+The owner chose **Continue** or **Cancel** for the first question. [StartPausedAsync](../src/Factory.Module.Workflow/Features/TaskWorkflow.cs) saves one task, the version read from Projects, a question ID and the prompt “Continue this task?” together. This gives us a checkpoint without launching an agent. The controller can exit while the owner thinks. On restart, `GetAsync(taskId)` reconstructs the checkpoint from PostgreSQL.
+
+| Saved answer | Task status | Pending work |
+| --- | --- | --- |
+| None | `WaitingForHuman` | None |
+| Continue | `Ready` | One continuation keyed by question ID |
+| Cancel | `Cancelled` | None |
+
+This slice derives status from the single decision. The [migration](../src/Factory.Module.Workflow/Persistence/Migrations/20261223123835_HumanDecisions.cs) makes the question ID unique on tasks and the primary key on both decisions and continuations. A continuation references its decision. Workflow owns the rule that only Continue creates one.
+
+`AnswerAsync` locks the task and then reads the checkpoint again. If two answers race, the second reader sees the winner's committed decision and gets `AlreadyResolved`. A stale question ID cannot resolve a different task. For a pending question, Workflow reads the current project version, records it with the answer and saves any continuation in the same transaction. An archived project has no current version, so both answers leave the question pending. Handling outstanding tasks at archival remains open.
+
+If saving the continuation fails, the answer rolls back. Workflow detaches the failed inserts so another save in the same scope cannot accidentally apply them. If the commit succeeds but the caller loses its response, the caller can reload the checkpoint to learn which answer won. See the [failure and restart checks](../README.md#check-human-decisions).
+
+The continuation is local work for Workflow. There is no integration event or consumer for it yet. A future dispatch must recheck current policy, register work with Execution and tolerate a crash between registration and acknowledgement. The unique question ID limits scheduling to one row. Proving that only one attempt starts is a separate Step 7 experiment. Continue grants no provider, spending or merge permissions.
+
 ### Factory.Module.Execution
 
 Execution is a class library inside the controller. It launches and monitors the selected CLI directly through a provider adapter. One task can span several attempts, each with its own logs and outcome.
@@ -248,4 +266,4 @@ Three different checks would teach us different things.
 - A PostgreSQL integration test submits the same answer concurrently and checks that exactly one continuation was recorded. Starting an agent reliably after a crash is a separate recovery problem.
 - An architecture test checks that the decision rules have no direct dependency on a provider CLI adapter.
 
-The quota-answer transaction and its tests are proposals. The four business module boundaries are agreed. The mechanism for launching verification processes remains open.
+Step 6 exercised the transaction with the [Continue or Cancel checkpoint](#step-6-human-checkpoint). The owner deferred quota choices to the mock runner. Provider authorization and the mechanism for launching verification processes remain open.

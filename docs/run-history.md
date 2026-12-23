@@ -66,6 +66,8 @@ Record a reference to the version used at task start, for every execution attemp
 
 **Verified in Step 5.** The [registry test](../README.md#check-project-history) changed the limit from five to two and back to five. A fresh registry returned v3 as current and recovered the different values of v2 using its saved ID. This tests the inputs available to a decision.
 
+**Verified in Step 6.** A [pending question](../README.md#check-human-decisions) started under v1. The owner response in the test was Cancel under v2. After restoring the original settings as v3, a late Continue left the cancellation and its v2 reference intact. The saved version explains the settings in force when the human answered. The change to the limit did not cause the cancellation.
+
 **Proposed Workflow test.** Start a mock task with a five-attempt limit (v1). After three attempts, lower the limit to two (v2). Confirm that the retry is denied and no fourth attempt starts. Restore the limit to five (v3). Check that task start and all three attempts reference v1, the denial references v2 and the current configuration is v3.
 
 ## VPS agent isolation

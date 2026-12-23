@@ -183,6 +183,104 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                             t.ExcludeFromMigrations();
                         });
                 });
+
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.Continuation", b =>
+                {
+                    b.Property<Guid>("QuestionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("question_id");
+
+                    b.HasKey("QuestionId");
+
+                    b.ToTable("continuations", "workflow");
+                });
+
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.Decision", b =>
+                {
+                    b.Property<Guid>("QuestionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("question_id");
+
+                    b.Property<string>("Answer")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("answer");
+
+                    b.Property<DateTimeOffset>("AnsweredAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("answered_at")
+                        .HasDefaultValueSql("statement_timestamp()");
+
+                    b.Property<Guid>("ConfigurationVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("configuration_version_id");
+
+                    b.HasKey("QuestionId");
+
+                    b.ToTable("human_decisions", "workflow", t =>
+                        {
+                            t.HasCheckConstraint("known_answer", "answer IN ('Continue', 'Cancel')");
+                        });
+                });
+
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.WorkflowTask", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Question")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("question");
+
+                    b.Property<Guid>("QuestionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("question_id");
+
+                    b.Property<Guid>("StartVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("start_version_id");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at")
+                        .HasDefaultValueSql("statement_timestamp()");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("tasks", "workflow");
+                });
+
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.Continuation", b =>
+                {
+                    b.HasOne("Factory.Module.Workflow.Persistence.Decision", null)
+                        .WithOne()
+                        .HasForeignKey("Factory.Module.Workflow.Persistence.Continuation", "QuestionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.Decision", b =>
+                {
+                    b.HasOne("Factory.Module.Workflow.Persistence.WorkflowTask", null)
+                        .WithOne("Decision")
+                        .HasForeignKey("Factory.Module.Workflow.Persistence.Decision", "QuestionId")
+                        .HasPrincipalKey("Factory.Module.Workflow.Persistence.WorkflowTask", "QuestionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.WorkflowTask", b =>
+                {
+                    b.Navigation("Decision");
+                });
 #pragma warning restore 612, 618
         }
     }

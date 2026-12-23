@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** Step 5 is implemented and tested on `homework`. The initial settings scope and physical schema names are provisional. Next is Step 6, Workflow and human decisions. See the [implementation handoff](handoff.md) for verified results and the proposed roadmap.
+**Resume here.** Step 6 is implemented and tested on `homework`. The initial settings scope and physical schema names are provisional. Next is [Step 7](handoff.md#step-7--deterministic-mock-execution), deterministic mock execution and quota choices.
 
 ## Agreed with the owner
 
@@ -29,6 +29,8 @@ Use one [`Factory.Infrastructure` library](architecture.md#shared-infrastructure
 Use current project settings at each decision, including retries and resumes. Projects creates an immutable version of the effective configuration on every change, excluding secrets. Task starts, execution attempts and workflow decisions (including denied retries) each reference the version they used. See [configuration history](run-history.md#configuration-history).
 
 `Factory.Module.Workflow` owns the task lifecycle, orchestration, retry decisions and human decisions. A task waiting for input requires a valid decision to resume. Duplicate answers cannot schedule duplicate continuations. Cancelled tasks cannot resume.
+
+The owner chose “Continue this task?” with Continue and Cancel for the first checkpoint. Add quota-specific choices with the mock runner.
 
 `Factory.Module.Execution` runs inside the controller. It launches the coding agent CLI directly through a provider adapter, monitors attempt files and reports outcomes to Workflow. Only Workflow changes task status.
 
@@ -179,13 +181,21 @@ The build passed with zero warnings and errors. The API returned HTTP 200 and `H
 
 The tests use synthetic handlers and fresh service providers. Real business handlers, CLI launch recovery and a controller process restart remain untested. Polling every two seconds and retaining unroutable events are initial implementation choices. No limits on delivery retries have been agreed.
 
-## Current checkpoint · Step 5 project history
+## Step 5 · project history
 
 The [Projects registry](architecture.md#step-5-registry) registers a project with v1, reads current or historical settings, rejects stale edits and supports archival. Step 5 uses an in-process contract. The proposed mock settings are an explicit attempt limit, billing mode and quota policy. The owner has agreed the defaults of subscription billing and `AskHuman`. Confirmation of the field selection is pending. The limits in the tests are synthetic. Repository, provider and verification settings are deferred.
 
 The solution built with zero warnings and errors. The API returned HTTP 200 and `Healthy`. Offline tests passed 12 and skipped 11. The [full PostgreSQL rehearsal](../README.md#check-project-history) passed all 23 tests. A fresh registry resolved v2 after the original settings were restored as v3. A failed v1 left no project, two competing edits produced one new version, and archival preserved history. PostgreSQL rejected direct updates, deletes and truncation of versions. The temporary server stopped and its files were removed. No persistent database was changed.
 
-The tests cover decision inputs. Workflow still needs to record the version used when making a decision, including a denial. No live execution or paid use was attempted.
+The Step 5 tests cover decision inputs. No live execution or paid use was attempted.
+
+## Current checkpoint · Step 6 human decisions
+
+The [Workflow contract](../src/Factory.Module.Workflow/Contracts/ITaskWorkflow.cs) saves a task paused at one question. It reads current project settings at start and again when resolving the question. Continue creates a pending continuation in the same transaction. Cancel closes the question with no work scheduled. The first valid answer wins. See the [checkpoint rules](architecture.md#step-6-human-checkpoint).
+
+The solution built with zero warnings and errors. The API returned HTTP 200 and `Healthy` without a database. Offline tests passed 13 and skipped 17. The [full PostgreSQL rehearsal](../README.md#check-human-decisions) passed 30 tests with no skips. After killing the child controller process, a new host in another process read the identical pending question. Two concurrent answers produced one continuation. A v2 cancellation survived a v3 edit and a late Continue. A failed continuation left the question open, even when the same service saved unrelated work. The temporary server stopped and its files were removed. No persistent database was changed.
+
+There is no continuation consumer, agent launch, quota choice or dashboard yet. The initial implementation leaves a pending question unchanged if the project is archived. Archival policy for outstanding work remains open.
 
 ## Open decisions
 
@@ -195,4 +205,4 @@ The tests cover decision inputs. Workflow still needs to record the version used
 
 ## Next session
 
-Confirm the provisional settings scope before relying on it in [Step 6](handoff.md#step-6--workflow-and-human-decisions). Keep KBD-01 for the factory to implement.
+Confirm the provisional settings scope before relying on it for [mock execution](handoff.md#step-7--deterministic-mock-execution). Keep KBD-01 for the factory to implement.
