@@ -46,8 +46,11 @@ ORDER BY 1;
         if ($module -eq 'Projects') {
             $expected += 'projects.projects', 'projects.configuration_versions'
         }
+        if ($module -eq 'Execution') {
+            $expected += 'execution.attempts'
+        }
         if ($module -eq 'Workflow') {
-            $expected += 'workflow.tasks', 'workflow.human_decisions', 'workflow.continuations'
+            $expected += 'workflow.tasks', 'workflow.questions', 'workflow.human_decisions', 'workflow.continuations'
         }
         if ($module -eq 'Infrastructure') {
             $expected += 'infrastructure.inbox', 'infrastructure.outbox', 'infrastructure.event_log'

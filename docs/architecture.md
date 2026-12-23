@@ -100,7 +100,19 @@ This slice derives status from the single decision. The [migration](../src/Facto
 
 If saving the continuation fails, the answer rolls back. Workflow detaches the failed inserts so another save in the same scope cannot accidentally apply them. If the commit succeeds but the caller loses its response, the caller can reload the checkpoint to learn which answer won. See the [failure and restart checks](../README.md#check-human-decisions).
 
-The continuation is local work for Workflow. There is no integration event or consumer for it yet. A future dispatch must recheck current policy, register work with Execution and tolerate a crash between registration and acknowledgement. The unique question ID limits scheduling to one row. Proving that only one attempt starts is a separate Step 7 experiment. Continue grants no provider, spending or merge permissions.
+Continue grants no provider, spending or merge permissions. Step 7 moves questions into their own table and persists status on the task. The [upgrade](../src/Factory.Module.Workflow/Persistence/Migrations/20261223125949_QuotaCheckpoints.cs) copies each existing question before removing the old columns. The original question ID becomes the first continuation's request ID.
+
+#### Step 7 dispatch and recovery
+
+Three identities protect different operations. The **question ID** binds an answer to a particular pause. The **request ID** identifies one registration across retries. The **message ID** identifies a delivery. For a human-triggered continuation the question ID doubles as the request ID. Automatic continuations get fresh request IDs. PostgreSQL separately enforces a unique attempt number per task in both modules.
+
+1. [Workflow](../src/Factory.Module.Workflow/Features/ContinuationDispatcher.cs) locks a ready task and asks Execution whether its request already exists. If it does, Workflow records the original attempt ID and version. Applying today's limit to yesterday's successful registration could otherwise hide an attempt that already ran.
+2. For new work, Workflow reads current settings. It records the version used for dispatch, including on a denial. The mock counts each registration against the limit, including quota exhaustion. It blocks API mode, a revoked secondary subscription or a request above the limit. Archival blocks new work with no current version available.
+3. [Execution](../src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) commits the registration independently and returns its identity. Repeating the same request returns the same identity. Different details under that ID are rejected. Workflow records the acknowledgement and waits for an outcome.
+4. The [mock processor](../src/Factory.Module.Execution/Features/StartAttempt/MockAttemptProcessor.cs) locks a pending attempt, runs the pure simulation and commits its outcome, Outbox and EventLog together. A failed commit leaves that registration pending. A real external process cannot be rolled back this way.
+5. The [Workflow subscriber](../src/Factory.Module.Workflow/Features/AttemptReportedHandler.cs) matches task, project, request, attempt and dispatch version. An early outcome rolls back the Inbox claim until registration recovery catches up. The saved reaction prevents a second message about that attempt from acting again. Current settings at delivery explain the reaction. A failed simulation queues a retry for a fresh dispatch check. `MockCompleted` ends the simulation without approving a candidate.
+
+The mock worker is opt-in. The database poll and row lock are sufficient for small synthetic runs. A registration represents an authorized mock attempt. The processor completes that existing registration using its recorded inputs. Live execution still needs provider authorization, billing preflight, process ownership and reconciliation before launch or retry.
 
 ### Factory.Module.Execution
 
@@ -203,7 +215,7 @@ await db.SaveChangesAsync(cancellationToken);
 
 The handler chooses the public event and its payload. The writer uses the envelope factory to prepare the standard metadata once and adds a pending Outbox message and an EventLog entry with the same message ID to the supplied context. The handler saves the attempt and both entries together. The controller's background service delivers committed messages later.
 
-**Proposed integration test.** Exercise the real completion handler. Check that the completed attempt has one matching Outbox message and one EventLog entry with the same message ID. Removing the staging call should make the test fail.
+**Step 7 integration test.** The [competing processor scenario](../tests/Factory.WorkflowTests/MockExecutionTests.cs) joins the committed attempt to EventLog by attempt and request IDs and to Outbox by message ID and payload. The publication failure case checks that a failed save leaves the outcome pending.
 
 ### Agreed delivery mechanism
 
@@ -231,7 +243,7 @@ The [dispatcher](../src/Factory.Infrastructure/Messaging/OutboxDispatcher.cs) sc
 
 The dispatcher marks a message delivered only after all registered handlers succeed or already have receipts. A failed handler leaves the message pending while other handlers can commit. A missing route also leaves it pending. The [worker](../src/Factory.Api/OutboxWorker.cs) retries after two seconds. There is no quarantine, backoff or strict ordering guarantee. Keep handler IDs stable across deployments. A renamed ID looks like a new subscriber to pending messages.
 
-The [rehearsal](../README.md#check-event-delivery) forces the database failures below and rebuilds the service provider between polls. It simulates a lost acknowledgement with a database constraint. Killing and restarting a live controller with a mock agent, and verifying real Workflow behavior, remain future tests. A committed database receipt cannot guarantee a single external CLI launch or remote PR creation.
+The [rehearsal](../README.md#check-event-delivery) forces the database failures below and rebuilds the service provider between polls. It simulates a lost acknowledgement with a database constraint. The [Step 7 rehearsal](../README.md#check-mock-execution) also kills a controller at a quota checkpoint and recovers it in a different process. A committed database receipt cannot guarantee a single external CLI launch or remote PR creation.
 
 ### Proposed recovery tests
 
@@ -266,4 +278,13 @@ Three different checks would teach us different things.
 - A PostgreSQL integration test submits the same answer concurrently and checks that exactly one continuation was recorded. Starting an agent reliably after a crash is a separate recovery problem.
 - An architecture test checks that the decision rules have no direct dependency on a provider CLI adapter.
 
-Step 6 exercised the transaction with the [Continue or Cancel checkpoint](#step-6-human-checkpoint). The owner deferred quota choices to the mock runner. Provider authorization and the mechanism for launching verification processes remain open.
+Step 7 implements the quota checkpoint. `GetAsync` returns the latest question, its answer if any, task status, the last registered attempt ID and switch availability. Read status first. For automatic policies the latest question may still be the original answered prompt.
+
+| Quota action | What releases or ends the pause |
+| --- | --- |
+| AskHuman | Only a valid quota answer. Generic Continue and Cancel are rejected. |
+| WaitForReset | `ConfirmMockResetAsync` must identify the exhausted attempt. A stale signal leaves the pause intact. |
+| SwitchProvider | A permitted alternate mock subscription is queued. A policy without an alternative falls back to asking. |
+| Stop | The task ends and retains both attempts and decisions for inspection. |
+
+The provisional `AllowSecondaryMockSubscription` flag defaults to false. With subscription billing, Primary is available and Secondary requires opt-in. A switch is checked at the answer and again at dispatch. Revocation in between leaves a blocked request with the version and reason. A later edit cannot automatically release a blocked task. No setting grants live provider access. SignalR, real quota detection and real reset signals remain open.

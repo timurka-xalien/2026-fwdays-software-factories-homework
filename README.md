@@ -2,7 +2,7 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-**Step 6 · human decisions.** Workflow can save a [pending question](#check-human-decisions), recover it after a controller restart and record a single continuation when the owner chooses Continue. Agent execution and independent verification are still to come.
+**Step 7 · deterministic mock execution.** The controller can [recover a quota checkpoint](#check-mock-execution), apply a human decision once and explain why it denied a retry. The runner is synthetic. Live agents and independent verification are still to come.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
 - [Project memory](docs/memory.md) tracks agreed decisions, open questions and the next step.
@@ -44,7 +44,7 @@ Get-ChildItem src -Directory | ForEach-Object {
 | Projects, Execution and Verification | Each references only Infrastructure |
 | Infrastructure | None |
 
-Workflow will request an attempt and later receive an `AttemptCompleted` event. Execution will define both contracts. The event travels back to Workflow at runtime, but only [Workflow](src/Factory.Module.Workflow/Factory.Module.Workflow.csproj) needs to reference Execution at build time.
+Workflow requests an attempt and later receives an `AttemptReported` event. Execution defines both contracts. The event travels back to Workflow at runtime, but only [Workflow](src/Factory.Module.Workflow/Factory.Module.Workflow.csproj) needs to reference Execution at build time.
 
 **Try breaking the build.** In a disposable copy, add this line inside the `ItemGroup` in [Execution](src/Factory.Module.Execution/Factory.Module.Execution.csproj).
 
@@ -63,7 +63,7 @@ dotnet build Factory.slnx
 dotnet test Factory.slnx --no-build
 ```
 
-Expect thirteen passing cases offline. Four check module visibility, five check persistence, two check messaging, one checks project input and one checks that an omitted answer cannot grant permission. Each visibility test checks that it selected the module's internal context. Seventeen [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
+Expect thirteen passing cases offline. Four check module visibility, five check persistence, two check messaging, one checks project input and one checks that an omitted answer cannot grant permission. Each visibility test checks that it selected the module's internal context. Twenty-seven [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
 
 To reproduce the control failure, change [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
 
@@ -80,9 +80,9 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1
 ```
 
-The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Projects adds `projects` and `configuration_versions`. Workflow adds `tasks`, `human_decisions` and `continuations`. Infrastructure adds `inbox`, `outbox` and `event_log`.
+The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Projects adds `projects` and `configuration_versions`. Execution adds `attempts`. Workflow adds `tasks`, `questions`, `human_decisions` and `continuations`. Infrastructure adds `inbox`, `outbox` and `event_log`.
 
-On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final thirteen tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
+On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final fifteen tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
 
 For future migrations use the owning project with `--startup-project src/Factory.Api`, `--context <Name>DbContext` and `--output-dir Persistence/Migrations`. Change the generated migration class to `internal` before rerunning the visibility checks.
 
@@ -95,7 +95,7 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 ```
 
-Expect nine architecture, eight messaging, six Projects and seven Workflow tests to pass with no skips. The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
+Expect nine architecture, eight messaging, six Projects and seventeen Workflow tests to pass with no skips. The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
 
 | Interruption or duplicate | Check after recovery |
 | --- | --- |
@@ -106,7 +106,7 @@ Expect nine architecture, eight messaging, six Projects and seven Workflow tests
 | Fifty events with an unknown version precede a supported event | The unsupported messages remain pending. The next page still runs. |
 | An update, deletion or truncation targets the EventLog | PostgreSQL rejects the statement. |
 
-With `ConnectionStrings__Factory` set, the API [worker](src/Factory.Api/OutboxWorker.cs) polls immediately and waits two seconds between scans. With no connection configured the health endpoint runs alone. No production business subscribers exist yet. See [delivery behavior](docs/architecture.md#step-4-delivery-behavior) for the limits of these checks.
+With `ConnectionStrings__Factory` set, the API [worker](src/Factory.Api/OutboxWorker.cs) polls immediately and waits two seconds between scans. With no connection configured the health endpoint runs alone. Workflow subscribes to Execution's `AttemptReported` event. See [delivery behavior](docs/architecture.md#step-4-delivery-behavior) for the limits of these checks.
 
 ## Check project history
 
@@ -118,7 +118,7 @@ Use the [full rehearsal](#check-event-delivery) above. [ConfigurationTests](test
 | Lower the limit to two and change quota handling to `Stop` | Looking up v2 by project and version ID still returns two and `Stop`. |
 | Restore the original values | The current read returns v3 with the same settings as v1 and a distinct ID. |
 
-Other cases force a failed first version, race two editors, archive a project and attempt to rewrite stored history. The numbers are test inputs. A [real retry decision](docs/run-history.md#configuration-history) still requires attempt history.
+Other cases force a failed first version, race two editors, archive a project and attempt to rewrite stored history. The numbers are test inputs. The [retry scenario](docs/run-history.md#configuration-history) uses the same limits with three recorded mock attempts.
 
 ## Check human decisions
 
@@ -134,7 +134,32 @@ The [decision tests](tests/Factory.WorkflowTests/HumanDecisionTests.cs) exercise
 | Force the continuation insert to fail | The answer rolls back too. A retry reads current settings and schedules one continuation. |
 | Reuse the same service after a failed Continue | Saving another task leaves the original question pending. The owner can still cancel it. |
 
-This checkpoint has a single question. `Ready` means Workflow has recorded work to resume. Step 7 will exercise the handoff to a deterministic mock. There are no human decision HTTP routes, dashboard controls or agent launches yet.
+The initial checkpoint asks one question. `Ready` means Workflow has recorded work to resume. The contract is available through dependency injection. There are no human decision HTTP routes or dashboard controls yet.
+
+## Check mock execution
+
+Run from the Git root with the [migration prerequisites](#check-migration-ownership). No provider account, code checkout for a target project or permanent database is needed.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
+```
+
+The [restart test](tests/Factory.WorkflowTests/ControllerRestartTests.cs) enables the mock worker in a child controller. The first attempt exhausts a synthetic subscription. After the controller dies, the replacement reads the same quota question. A generic Continue is invalid. Two switch requests compete, one wins and the second attempt finishes on the secondary mock subscription. The original Continue remains in history.
+
+The [mock scenarios](tests/Factory.WorkflowTests/MockExecutionTests.cs) also drive each poll separately to control exactly when a failure or a settings edit occurs.
+
+| Interruption or decision | Expected evidence |
+| --- | --- |
+| Upgrade a populated Step 6 database | Pending, cancelled and ready tasks retain their question IDs, prompts and earlier decisions |
+| Registration commits and Workflow loses the reply | The original attempt survives. Early delivery rolls back its Inbox claim until Workflow acknowledges the registration. |
+| Two processors pick up pending work | One outcome, one EventLog entry and a matching Outbox message |
+| Outcome publication fails | The registered attempt stays pending. A later poll can finish it. |
+| Wait for reset | Only a signal for the exhausted attempt schedules a retry on that subscription |
+| Switch permission disappears | A stale answer is rejected. Revocation after an answer blocks the queued switch at dispatch. |
+| Lower a five-attempt limit to two after three failures, then restore five | Request four cites v2 and has no attempt ID. Restoring five leaves it blocked. |
+
+The [mock worker](src/Factory.Api/MockExecutionWorker.cs) requires a configured database and explicit `Factory__EnableMockExecution=true`. Leave it off outside a synthetic database. When enabled it polls all ready tasks and pending mock attempts there every two seconds. The tests supply their own settings. The mock never starts a CLI. `MockCompleted` supplies no verification verdict.
 
 ## Try the first experiment
 

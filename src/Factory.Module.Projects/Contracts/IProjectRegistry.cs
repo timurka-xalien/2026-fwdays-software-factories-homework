@@ -24,7 +24,8 @@ public sealed record ProjectConfiguration(
 public sealed record ProjectSettings(
     int AttemptLimit,
     BillingMode Billing = BillingMode.Subscription,
-    QuotaPolicy OnQuotaExhaustion = QuotaPolicy.AskHuman);
+    QuotaPolicy OnQuotaExhaustion = QuotaPolicy.AskHuman,
+    bool AllowSecondaryMockSubscription = false);
 
 public enum BillingMode { Subscription, Api }
 public enum QuotaPolicy { AskHuman, WaitForReset, SwitchProvider, Stop }

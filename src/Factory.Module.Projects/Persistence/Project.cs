@@ -18,7 +18,8 @@ internal sealed class ConfigurationVersion
     public required int AttemptLimit { get; init; }
     public required BillingMode Billing { get; init; }
     public required QuotaPolicy OnQuotaExhaustion { get; init; }
+    public required bool AllowSecondaryMockSubscription { get; init; }
 
     public ProjectConfiguration ToContract() => new(ProjectId, Id, Revision, RecordedAt,
-        new ProjectSettings(AttemptLimit, Billing, OnQuotaExhaustion));
+        new ProjectSettings(AttemptLimit, Billing, OnQuotaExhaustion, AllowSecondaryMockSubscription));
 }

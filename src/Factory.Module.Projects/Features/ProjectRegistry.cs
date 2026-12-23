@@ -84,7 +84,8 @@ internal sealed class ProjectRegistry(ProjectsDbContext db) : IProjectRegistry
             Revision = revision,
             AttemptLimit = settings.AttemptLimit,
             Billing = settings.Billing,
-            OnQuotaExhaustion = settings.OnQuotaExhaustion
+            OnQuotaExhaustion = settings.OnQuotaExhaustion,
+            AllowSecondaryMockSubscription = settings.AllowSecondaryMockSubscription
         };
         db.Versions.Add(version);
         return version;

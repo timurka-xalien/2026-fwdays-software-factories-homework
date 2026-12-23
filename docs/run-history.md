@@ -68,7 +68,9 @@ Record a reference to the version used at task start, for every execution attemp
 
 **Verified in Step 6.** A [pending question](../README.md#check-human-decisions) started under v1. The owner response in the test was Cancel under v2. After restoring the original settings as v3, a late Continue left the cancellation and its v2 reference intact. The saved version explains the settings in force when the human answered. The change to the limit did not cause the cancellation.
 
-**Proposed Workflow test.** Start a mock task with a five-attempt limit (v1). After three attempts, lower the limit to two (v2). Confirm that the retry is denied and no fourth attempt starts. Restore the limit to five (v3). Check that task start and all three attempts reference v1, the denial references v2 and the current configuration is v3.
+**Verified in Step 7.** The [retry test](../tests/Factory.WorkflowTests/MockExecutionTests.cs) started a task with a five-attempt limit under v1. After three failed mock attempts it lowered the limit to two under v2. Workflow kept request four in `workflow.continuations` with `denied_because = 'AttemptLimit'`, the v2 dispatch version and no attempt ID. Restoring five under v3 left exactly three `execution.attempts` rows, all under v1. Inspecting attempt history alone would miss the refusal.
+
+For a lost registration acknowledgement, follow the request ID from the continuation to the attempt and the event's causation ID. The test recovered the original v1 registration after an edit and applied the v2 Stop policy to its quota outcome. The dispatch and reaction version IDs explain those two decisions independently.
 
 ## VPS agent isolation
 

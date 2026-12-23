@@ -1,8 +1,8 @@
+using Factory.Module.Execution.Contracts;
 using Factory.Module.Projects.Contracts;
 using Factory.Module.Workflow.Contracts;
 using Factory.Module.Workflow.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Factory.Module.Workflow.Features;
 
@@ -17,64 +17,118 @@ internal sealed class TaskWorkflow(WorkflowDbContext db, IProjectRegistry projec
         {
             ProjectId = projectId,
             StartVersionId = current.VersionId,
-            Question = "Continue this task?"
+            Questions = { new Question { Prompt = "Continue this task?" } }
         };
         db.Tasks.Add(task);
-        await db.SaveChangesAsync(cancellationToken);
-        return task.ToContract();
+        await SaveAsync(cancellationToken);
+        return Checkpoint(task, false);
     }
 
     public async Task<TaskCheckpoint?> GetAsync(Guid taskId, CancellationToken cancellationToken = default)
     {
-        var task = await db.Tasks.AsNoTracking().Include(t => t.Decision)
-            .SingleOrDefaultAsync(t => t.Id == taskId, cancellationToken);
-        return task?.ToContract();
+        var task = await db.Tasks.AsNoTracking()
+            .Include(t => t.Questions.OrderByDescending(q => q.AfterAttempt).Take(1)).ThenInclude(q => q.Decision)
+            .Include(t => t.Continuations.OrderByDescending(c => c.Number).Take(2))
+            .AsSingleQuery().SingleOrDefaultAsync(t => t.Id == taskId, cancellationToken);
+        if (task is null)
+            return null;
+
+        var canSwitch = false;
+        if (task.Status == WorkflowStatus.WaitingForHuman && task.LatestQuestion.AfterAttempt > 0)
+        {
+            var current = await projects.GetCurrentAsync(task.ProjectId, cancellationToken);
+            canSwitch = current != null && QuotaChoices.Alternative(task.LatestRequest!.Subscription, current.Settings) != null;
+        }
+        return Checkpoint(task, canSwitch);
+    }
+
+    private static TaskCheckpoint Checkpoint(WorkflowTask task, bool canSwitch)
+    {
+        var question = task.LatestQuestion;
+        var decision = question.Decision;
+        return new(task.Id, task.ProjectId, task.StartVersionId, task.StartedAt, question.Id, question.Prompt,
+            decision is null ? null : new HumanDecision(decision.Answer, decision.ConfigurationVersionId, decision.AnsweredAt),
+            task.Status, question.AfterAttempt == 0 ? QuestionKind.Start : QuestionKind.Quota,
+            task.Continuations.Where(c => c.AttemptId != null).MaxBy(c => c.Number)?.AttemptId, canSwitch);
     }
 
     public async Task<AnswerResult> AnswerAsync(Guid taskId, Guid questionId, HumanAnswer answer,
         CancellationToken cancellationToken = default)
     {
-        if (answer is not (HumanAnswer.Continue or HumanAnswer.Cancel))
+        if (!Enum.IsDefined(answer))
             throw new ArgumentOutOfRangeException(nameof(answer));
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        // Read the decision in a separate statement after the winning writer has committed.
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT id FROM workflow.tasks WHERE id = {taskId} FOR UPDATE", cancellationToken);
-        var task = await GetAsync(taskId, cancellationToken);
-        if (task is null || task.QuestionId != questionId)
+        var task = await db.LockAsync(taskId, cancellationToken);
+        var question = task?.Questions.SingleOrDefault(q => q.Id == questionId);
+        if (task is null || question is null)
             return AnswerResult.QuestionNotFound;
-        if (task.Status != WorkflowStatus.WaitingForHuman)
+        if (question.Decision != null || task.Status != WorkflowStatus.WaitingForHuman || task.LatestQuestion != question)
             return AnswerResult.AlreadyResolved;
 
         var current = await projects.GetCurrentAsync(task.ProjectId, cancellationToken);
         if (current is null)
             return AnswerResult.ProjectInactive;
 
-        var decision = db.Decisions.Add(new Decision
+        var initial = question.AfterAttempt == 0;
+        switch (answer)
         {
-            QuestionId = questionId,
-            Answer = answer,
-            ConfigurationVersionId = current.VersionId
-        });
-        EntityEntry<Continuation>? continuation = null;
-        if (answer == HumanAnswer.Continue)
-            continuation = db.Continuations.Add(new Continuation { QuestionId = questionId });
+            case HumanAnswer.Continue when initial:
+                task.Schedule(MockSubscription.Primary, questionId);
+                break;
+            case HumanAnswer.Cancel when initial:
+                task.Status = WorkflowStatus.Cancelled;
+                break;
+            case HumanAnswer.SwitchProvider when !initial:
+                var alternative = QuotaChoices.Alternative(task.LatestRequest!.Subscription, current.Settings);
+                if (alternative is null)
+                    return AnswerResult.AnswerNotAllowed;
+                task.Schedule(alternative.Value, questionId);
+                break;
+            case HumanAnswer.WaitForReset when !initial:
+                task.Status = WorkflowStatus.WaitingForReset;
+                break;
+            case HumanAnswer.Stop when !initial:
+                task.Status = WorkflowStatus.Stopped;
+                break;
+            default:
+                return AnswerResult.AnswerNotAllowed;
+        }
 
+        question.Decision = new Decision { Answer = answer, ConfigurationVersionId = current.VersionId };
+        await SaveAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return AnswerResult.Applied;
+    }
+
+    public async Task<bool> ConfirmMockResetAsync(Guid taskId, Guid exhaustedAttemptId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var task = await db.LockAsync(taskId, cancellationToken);
+        if (task?.Status != WorkflowStatus.WaitingForReset || task.LatestRequest?.AttemptId != exhaustedAttemptId)
+            return false;
+
+        var current = await projects.GetCurrentAsync(task.ProjectId, cancellationToken);
+        if (current is null)
+            return false;
+        task.LatestRequest.ResetVersionId = current.VersionId;
+        task.Schedule(task.LatestRequest.Subscription);
+        await SaveAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    private async Task SaveAsync(CancellationToken token)
+    {
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            await db.SaveChangesAsync(token);
         }
-        catch
+        finally
         {
-            // A rollback alone leaves failed inserts tracked. A later save must never apply this answer.
-            if (continuation is not null)
-                continuation.State = EntityState.Detached;
-            decision.State = EntityState.Detached;
-            throw;
+            // A later save must never apply a rolled-back answer.
+            db.ChangeTracker.Clear();
         }
-
-        return AnswerResult.Applied;
     }
 }

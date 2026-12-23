@@ -1,0 +1,52 @@
+using Factory.Infrastructure.Messaging;
+using Factory.Module.Execution.Contracts;
+using Factory.Module.Execution.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+namespace Factory.Module.Execution.Features.StartAttempt;
+
+internal sealed class MockAttemptProcessor(ExecutionDbContext db, IAgentRunner runner, ILogger<MockAttemptProcessor> logger)
+    : IMockAttemptProcessor
+{
+    public async Task RunPendingAsync(CancellationToken token)
+    {
+        var pending = await db.Attempts.Where(a => a.Outcome == null).Select(a => a.Id).ToListAsync(token);
+        foreach (var id in pending)
+        {
+            try
+            {
+                await RunAsync(id, token);
+            }
+            catch (Exception error) when (!token.IsCancellationRequested)
+            {
+                logger.LogError("Mock attempt {AttemptId} failed ({ErrorType}). Will retry.", id, error.GetType().Name);
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
+            }
+        }
+    }
+
+    private async Task RunAsync(Guid id, CancellationToken token)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        var attempt = await db.Attempts.FromSql($"""
+            SELECT * FROM execution.attempts WHERE id = {id} AND outcome IS NULL FOR UPDATE SKIP LOCKED
+            """).SingleOrDefaultAsync(token);
+        if (attempt is null)
+            return;
+
+        // Only a side-effect-free mock can run inside this transaction.
+        var outcome = runner.Run(attempt.ToContract());
+        if (!Enum.IsDefined(outcome))
+            throw new InvalidOperationException("Unknown runner outcome.");
+        attempt.Outcome = outcome;
+        var context = new EventContext(attempt.ProjectId, attempt.TaskId, attempt.TaskId, attempt.Id,
+            attempt.RequestId, attempt.ConfigurationVersionId);
+        EventWriter.StageForPublication(db, new AttemptReported(outcome), context);
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
+}

@@ -33,6 +33,7 @@ internal sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> opti
         version.Property(x => x.AttemptLimit).HasColumnName("attempt_limit");
         version.Property(x => x.Billing).HasColumnName("billing").HasConversion<string>();
         version.Property(x => x.OnQuotaExhaustion).HasColumnName("on_quota_exhaustion").HasConversion<string>();
+        version.Property(x => x.AllowSecondaryMockSubscription).HasColumnName("allow_secondary_mock_subscription");
         version.HasIndex(x => new { x.ProjectId, x.Revision }).IsUnique();
         version.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
     }

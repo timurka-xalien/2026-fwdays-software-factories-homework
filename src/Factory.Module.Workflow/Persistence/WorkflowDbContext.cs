@@ -8,8 +8,16 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
     internal const string Schema = "workflow";
 
     internal DbSet<WorkflowTask> Tasks => Set<WorkflowTask>();
-    internal DbSet<Decision> Decisions => Set<Decision>();
-    internal DbSet<Continuation> Continuations => Set<Continuation>();
+
+    // All writers serialize on the same task before reading its current checkpoint.
+    internal async Task<WorkflowTask?> LockAsync(Guid taskId, CancellationToken token)
+    {
+        // A previous rejected answer in this scope may still have the old checkpoint tracked.
+        ChangeTracker.Clear();
+        await Database.ExecuteSqlAsync($"SELECT id FROM workflow.tasks WHERE id = {taskId} FOR UPDATE", token);
+        return await Tasks.Include(t => t.Questions).ThenInclude(q => q.Decision)
+            .Include(t => t.Continuations).AsSplitQuery().SingleOrDefaultAsync(t => t.Id == taskId, token);
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -23,26 +31,46 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
         task.Property(x => x.ProjectId).HasColumnName("project_id");
         task.Property(x => x.StartVersionId).HasColumnName("start_version_id");
         task.Property(x => x.StartedAt).HasColumnName("started_at").HasDefaultValueSql("statement_timestamp()");
-        task.Property(x => x.QuestionId).HasColumnName("question_id");
-        task.Property(x => x.Question).HasColumnName("question");
+        task.Property(x => x.Status).HasColumnName("status").HasConversion<string>();
+        task.Ignore(x => x.LatestRequest);
+        task.Ignore(x => x.LatestQuestion);
+
+        var question = modelBuilder.Entity<Question>();
+        question.ToTable("questions");
+        question.HasKey(x => x.Id);
+        question.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        question.Property(x => x.TaskId).HasColumnName("task_id");
+        question.Property(x => x.AfterAttempt).HasColumnName("after_attempt");
+        question.Property(x => x.Prompt).HasColumnName("prompt");
+        question.HasIndex(x => new { x.TaskId, x.AfterAttempt }).IsUnique();
+        task.HasMany(x => x.Questions).WithOne().HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Restrict);
 
         var decision = modelBuilder.Entity<Decision>();
         decision.ToTable("human_decisions", table =>
-            table.HasCheckConstraint("known_answer", "answer IN ('Continue', 'Cancel')"));
+            table.HasCheckConstraint("known_answer", "answer IN ('Continue', 'Cancel', 'WaitForReset', 'SwitchProvider', 'Stop')"));
         decision.HasKey(x => x.QuestionId);
         decision.Property(x => x.QuestionId).HasColumnName("question_id").ValueGeneratedNever();
         decision.Property(x => x.Answer).HasColumnName("answer").HasConversion<string>();
         decision.Property(x => x.ConfigurationVersionId).HasColumnName("configuration_version_id");
         decision.Property(x => x.AnsweredAt).HasColumnName("answered_at").HasDefaultValueSql("statement_timestamp()");
-        task.HasOne(x => x.Decision).WithOne()
-            .HasPrincipalKey<WorkflowTask>(x => x.QuestionId).HasForeignKey<Decision>(x => x.QuestionId)
+        question.HasOne(x => x.Decision).WithOne().HasForeignKey<Decision>(x => x.QuestionId)
             .OnDelete(DeleteBehavior.Restrict);
 
         var continuation = modelBuilder.Entity<Continuation>();
         continuation.ToTable("continuations");
-        continuation.HasKey(x => x.QuestionId);
-        continuation.Property(x => x.QuestionId).HasColumnName("question_id").ValueGeneratedNever();
-        continuation.HasOne<Decision>().WithOne().HasForeignKey<Continuation>(x => x.QuestionId)
-            .OnDelete(DeleteBehavior.Restrict);
+        continuation.HasKey(x => x.RequestId);
+        continuation.Property(x => x.RequestId).HasColumnName("request_id").ValueGeneratedNever();
+        continuation.Property(x => x.TaskId).HasColumnName("task_id");
+        continuation.Property(x => x.Number).HasColumnName("number");
+        continuation.Property(x => x.Subscription).HasColumnName("subscription").HasConversion<string>();
+        continuation.Property(x => x.AttemptId).HasColumnName("attempt_id");
+        continuation.Property(x => x.DispatchVersionId).HasColumnName("dispatch_version_id");
+        continuation.Property(x => x.DeniedBecause).HasColumnName("denied_because").HasConversion<string>();
+        continuation.Property(x => x.Reaction).HasColumnName("reaction").HasConversion<string>();
+        continuation.Property(x => x.ReactionVersionId).HasColumnName("reaction_version_id");
+        continuation.Property(x => x.ResetVersionId).HasColumnName("reset_version_id");
+        continuation.HasIndex(x => new { x.TaskId, x.Number }).IsUnique();
+        continuation.HasIndex(x => x.AttemptId).IsUnique();
+        task.HasMany(x => x.Continuations).WithOne().HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Restrict);
     }
 }

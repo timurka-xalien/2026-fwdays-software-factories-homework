@@ -1,4 +1,6 @@
+using Factory.Infrastructure.Messaging;
 using Factory.Infrastructure.Persistence;
+using Factory.Module.Execution.Contracts;
 using Factory.Module.Workflow.Contracts;
 using Factory.Module.Workflow.Features;
 using Factory.Module.Workflow.Persistence;
@@ -10,5 +12,7 @@ public static class WorkflowModule
 {
     public static IServiceCollection AddWorkflow(this IServiceCollection services, string? connectionString)
         => services.AddFactoryDbContext<WorkflowDbContext>(connectionString, WorkflowDbContext.Schema)
-            .AddScoped<ITaskWorkflow, TaskWorkflow>();
+            .AddScoped<ITaskWorkflow, TaskWorkflow>()
+            .AddScoped<IContinuationDispatcher, ContinuationDispatcher>()
+            .AddEventHandler<AttemptReported, WorkflowDbContext, AttemptReportedHandler>("workflow.attempt-reported");
 }

@@ -1,31 +1,63 @@
+using Factory.Module.Execution.Contracts;
 using Factory.Module.Workflow.Contracts;
 
 namespace Factory.Module.Workflow.Persistence;
 
-// The initial slice has one checkpoint at task start.
 internal sealed class WorkflowTask
 {
     public Guid Id { get; init; } = Guid.CreateVersion7();
     public required Guid ProjectId { get; init; }
     public required Guid StartVersionId { get; init; }
     public DateTimeOffset StartedAt { get; private set; }
-    public Guid QuestionId { get; init; } = Guid.CreateVersion7();
-    public required string Question { get; init; }
-    public Decision? Decision { get; private set; }
+    public WorkflowStatus Status { get; set; } = WorkflowStatus.WaitingForHuman;
+    public List<Question> Questions { get; } = [];
+    public List<Continuation> Continuations { get; } = [];
 
-    public TaskCheckpoint ToContract() => new(Id, ProjectId, StartVersionId, StartedAt, QuestionId, Question,
-        Decision is null ? null : new HumanDecision(Decision.Answer, Decision.ConfigurationVersionId, Decision.AnsweredAt));
+    public Question LatestQuestion => Questions.MaxBy(q => q.AfterAttempt)!;
+    public Continuation? LatestRequest => Continuations.MaxBy(c => c.Number);
+
+    public void Schedule(MockSubscription subscription, Guid? questionId = null)
+    {
+        Continuations.Add(new Continuation
+        {
+            RequestId = questionId ?? Guid.CreateVersion7(),
+            Number = (LatestRequest?.Number ?? 0) + 1,
+            Subscription = subscription
+        });
+        Status = WorkflowStatus.Ready;
+    }
+}
+
+internal sealed class Question
+{
+    public Guid Id { get; init; } = Guid.CreateVersion7();
+    public Guid TaskId { get; init; }
+    public int AfterAttempt { get; init; }
+    public required string Prompt { get; init; }
+    public Decision? Decision { get; set; }
 }
 
 internal sealed class Decision
 {
-    public required Guid QuestionId { get; init; }
+    public Guid QuestionId { get; init; }
     public required HumanAnswer Answer { get; init; }
     public required Guid ConfigurationVersionId { get; init; }
     public DateTimeOffset AnsweredAt { get; private set; }
 }
 
+internal enum Reaction { AskHuman, WaitForReset, SwitchProvider, Stop, Retry, MockCompleted, ProjectInactive }
+internal enum Denial { AttemptLimit, UnsupportedBilling, SubscriptionRevoked, ProjectInactive }
+
 internal sealed class Continuation
 {
-    public required Guid QuestionId { get; init; }
+    public required Guid RequestId { get; init; }
+    public Guid TaskId { get; init; }
+    public required int Number { get; init; }
+    public required MockSubscription Subscription { get; init; }
+    public Guid? AttemptId { get; set; }
+    public Guid? DispatchVersionId { get; set; }
+    public Denial? DeniedBecause { get; set; }
+    public Reaction? Reaction { get; set; }
+    public Guid? ReactionVersionId { get; set; }
+    public Guid? ResetVersionId { get; set; }
 }

@@ -190,6 +190,10 @@ namespace Factory.Module.Projects.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AllowSecondaryMockSubscription")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allow_secondary_mock_subscription");
+
                     b.Property<int>("AttemptLimit")
                         .HasColumnType("integer")
                         .HasColumnName("attempt_limit");

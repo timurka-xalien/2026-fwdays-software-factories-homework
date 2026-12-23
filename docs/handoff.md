@@ -1,6 +1,6 @@
 # Implementation handoff
 
-**Resume at [Step 7](#step-7--deterministic-mock-execution)**. The .NET 10 host, architecture rules, migrations, messaging infrastructure, Projects registry and first Workflow checkpoint are verified. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
+**Resume at [Step 8](#step-8--worktrees-and-independent-verification)**. The controller now runs deterministic mock attempts and recovers quota decisions. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 
@@ -23,7 +23,7 @@ Verified on Windows on `homework`. See the [README](../README.md#build-the-contr
 
 ## Step 2 · module visibility complete
 
-The owner selected ArchUnitNET with xUnit. The [visibility rule](../tests/Factory.ArchitectureTests/ModuleVisibilityTests.cs) runs against all four business modules. Execution contains an empty internal `StartAttemptHandler` for the control experiment. It launches nothing. Since Step 3 the rule requires each module's internal context in the selection.
+The owner selected ArchUnitNET with xUnit. The [visibility rule](../tests/Factory.ArchitectureTests/ModuleVisibilityTests.cs) runs against all four business modules. Execution originally contained an empty internal `StartAttemptHandler` for the control experiment. Step 7 added registration behavior. Since Step 3 the rule requires each module's internal context in the selection.
 
 Verified with `dotnet build Factory.slnx` and `dotnet test Factory.slnx --no-build`. All four cases passed. Exposing the handler still built but failed only Execution, naming the public type and the rule. Restoring it returned four passes. See the [reproduction steps](../README.md#check-module-visibility). A separate sandboxed run timed out connecting to the test host. The completed runs used local test host communication outside that sandbox.
 
@@ -49,17 +49,19 @@ The build was clean and the API returned HTTP 200 without a database. Offline te
 
 ## Step 6 · Workflow and human decisions
 
-The owner selected **Continue** or **Cancel** for the [first checkpoint](architecture.md#step-6-human-checkpoint), with quota choices deferred to the mock runner. Workflow exposes `StartPausedAsync`, `GetAsync` and `AnswerAsync` via dependency injection. Each task has one initial question. A recorded Continue creates a local continuation keyed by question ID. No consumer runs yet. An archived project leaves its question unresolved because it has no current settings. The policy for outstanding work at archival is open.
+The owner selected **Continue** or **Cancel** for the [first checkpoint](architecture.md#step-6-human-checkpoint), with quota choices deferred to the mock runner. Workflow exposes `StartPausedAsync`, `GetAsync` and `AnswerAsync` via dependency injection. Each task has one initial question. A recorded Continue creates a local continuation keyed by question ID. Step 7 adds the consumer. An archived project leaves its question unresolved because it has no current settings. The policy for outstanding work at archival is open.
 
 The build was clean and the API returned HTTP 200 without a database. Offline tests passed 13 and skipped 17. The [full rehearsal](../README.md#check-human-decisions) verified thirteen tables on a disposable PostgreSQL 14 server and passed all 30 tests. A child process running the API host was killed after commit. A new host in the test process recovered the same checkpoint. Two simultaneous answers scheduled once. A late Continue could not reverse Cancel. Failed scheduling left no decision, including after another save in the same scope. The global EF tool still warns about its older patch version.
 
 ## Step 7 · deterministic mock execution
 
-Confirm the provisional mock settings scope before applying limits or quota policies. The owner wants quota choices in this step. See the [quota example](architecture.md#worked-example--answering-a-quota-question). Provider authorization is still undefined. A generic Continue cannot grant permission to switch providers or incur a charge.
+The [mock worker](../README.md#check-mock-execution) runs only with a configured database and `Factory__EnableMockExecution=true`. The rehearsal enables it on a disposable database. [Workflow and Execution](architecture.md#step-7-dispatch-and-recovery) register, run and report attempts separately. The mock exhausts quota on attempt one and finishes on a subsequent attempt. The tests also inject a failing runner. The three original mock settings plus a default-off secondary mock subscription flag are provisional. Live provider authorization remains open.
 
-Proposed first experiment — let Workflow register a continuation with Execution using a stable request ID. Simulate losing the response after registration. Recover the pending work and verify one mock attempt. Then have the mock report quota exhaustion through the durable event path. Preserve the checkpoint, restart and verify that answering the quota question twice schedules once. Step 6 stores one question per task, so preserve the first answer when introducing subsequent checkpoints.
+The build was clean, the API returned HTTP 200, and offline tests passed 13 and skipped 27. The full PostgreSQL rehearsal verified fifteen tables and passed all 40 tests. It exercised an upgrade from populated Step 6 tables, lost registration acknowledgement, competing processors, publication rollback, an early outcome, duplicate outcomes, controller restart at quota, duplicate switch answers, revocation, wait, stop and a [denied fourth attempt](run-history.md#configuration-history). The global EF tool still warns about its older patch version. No persistent database or live provider was used.
 
-For each new decision call `GetCurrentAsync` and save the returned version ID with the decision. Use `GetVersionAsync` only for reconstruction. The [retry experiment](run-history.md#configuration-history) still needs attempt history to prove that a denied retry cites v2 and starts no fourth attempt. No provider calls or paid usage.
+## Step 8 · worktrees and independent verification
+
+Proposed first experiment — create a disposable synthetic Git repository with an implementation worktree. Leave a required source file untracked. Record the candidate SHA and run the same build in a fresh verification worktree at that SHA. Preserve evidence of the missing file failure, commit the fix and verify the new SHA independently. Tie each verdict to its SHA and requirement and checker versions. A mock completion alone supplies no acceptance evidence. Keep KBD-01, live provider calls, remote pushes and paid usage out of this rehearsal.
 
 ## Proposed sequence after setup
 
@@ -69,7 +71,7 @@ For each new decision call `GetCurrentAsync` and save the returned version ID wi
 | 4 | Explicit event writing, Outbox, Inbox and EventLog implemented | Verified rollback and redelivery with test handlers |
 | 5 | Project registration and configuration versions implemented | A saved version ID recovered v2 after v3 restored v1 values |
 | 6 | Workflow and human decisions implemented | A pending question survived a process restart and concurrent answers scheduled one continuation |
-| 7 | Exercise Execution with a deterministic mock | Simulate quota exhaustion and recovery without a model call |
+| 7 | Deterministic mock execution implemented | The same quota question survived restart and duplicate switch answers resumed once |
 | 8 | Add worktrees and independent verification | A missing untracked file fails the clean build at the candidate SHA |
 | 9 | Integrate Claude Code CLI | Run the approved KBD-01 scenario and save evidence for both candidates |
 | 10 | Adapt Factory Control Room | A person can inspect the task and resolve a pending decision |

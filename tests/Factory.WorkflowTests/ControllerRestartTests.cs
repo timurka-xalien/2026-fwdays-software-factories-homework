@@ -14,21 +14,28 @@ public class ControllerRestartTests : PostgresScenario
 {
     private const string Marker = "CHECKPOINT ";
 
-    private static WebApplication BuildController(string connection) =>
-        FactoryHost.Build(["--urls=http://127.0.0.1:0", $"--ConnectionStrings:Factory={connection}"]);
+    private static WebApplication BuildController(string connection, bool mock = false) =>
+        FactoryHost.Build(["--Logging:LogLevel:Default=Warning", $"--Factory:EnableMockExecution={mock}",
+            "--urls=http://127.0.0.1:0", $"--ConnectionStrings:Factory={connection}"]);
 
     // Entry point of the test executable only. No test routes or startup commands in the API.
     public static async Task Main()
     {
         var connection = Environment.GetEnvironmentVariable("FACTORY_RESTART_DATABASE")
             ?? throw new InvalidOperationException("Run the restart test via the PostgreSQL rehearsal.");
-        await using var app = BuildController(connection);
+        var quota = Environment.GetEnvironmentVariable("FACTORY_RESTART_SCENARIO") == "quota";
+        await using var app = BuildController(connection, quota);
         await app.StartAsync();
         await using var scope = app.Services.CreateAsyncScope();
         var projects = scope.ServiceProvider.GetRequiredService<IProjectRegistry>();
         var workflow = scope.ServiceProvider.GetRequiredService<ITaskWorkflow>();
-        var project = await projects.RegisterAsync("Restart", new ProjectSettings(5));
+        var project = await projects.RegisterAsync("Restart", new ProjectSettings(5, AllowSecondaryMockSubscription: quota));
         var pending = await workflow.StartPausedAsync(project.ProjectId);
+        if (quota)
+        {
+            await workflow.AnswerAsync(pending.TaskId, pending.QuestionId, HumanAnswer.Continue);
+            pending = await WaitForAsync(workflow, pending.TaskId, WorkflowStatus.WaitingForHuman);
+        }
         Console.WriteLine(Marker + JsonSerializer.Serialize(pending));
         await Task.Delay(TimeSpan.FromSeconds(45)); // Bound the lifetime if the test host disappears.
     }
@@ -51,7 +58,57 @@ public class ControllerRestartTests : PostgresScenario
         await restarted.StopAsync();
     }
 
-    private async Task<TaskCheckpoint> StartAndKillAsync()
+    private static async Task<TaskCheckpoint> WaitForAsync(ITaskWorkflow workflow, Guid id, WorkflowStatus status)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (true)
+        {
+            var task = await workflow.GetAsync(id, timeout.Token);
+            if (task?.Status == status)
+                return task;
+            await Task.Delay(100, timeout.Token);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Quota_survives_a_process_restart_and_two_switches_resume_once()
+    {
+        var quota = await StartAndKillAsync("quota");
+        Assert.Equal(QuestionKind.Quota, quota.Kind);
+        Assert.True(quota.CanSwitchProvider);
+        Assert.NotNull(quota.LastAttemptId);
+        await using var restarted = BuildController(ConnectionString, true);
+        await restarted.StartAsync();
+        await using var scope = restarted.Services.CreateAsyncScope();
+        var workflow = scope.ServiceProvider.GetRequiredService<ITaskWorkflow>();
+        Assert.Equal(quota, await workflow.GetAsync(quota.TaskId));
+        await scope.ServiceProvider.GetRequiredService<IContinuationDispatcher>().DispatchPendingAsync(default);
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM execution.attempts"));
+        Assert.Equal(AnswerResult.AnswerNotAllowed,
+            await workflow.AnswerAsync(quota.TaskId, quota.QuestionId, HumanAnswer.Continue));
+
+        async Task<AnswerResult> SwitchAsync()
+        {
+            await using var writer = restarted.Services.CreateAsyncScope();
+            return await writer.ServiceProvider.GetRequiredService<ITaskWorkflow>()
+                .AnswerAsync(quota.TaskId, quota.QuestionId, HumanAnswer.SwitchProvider);
+        }
+
+        var answers = await Task.WhenAll(SwitchAsync(), SwitchAsync());
+        Assert.Contains(AnswerResult.Applied, answers);
+        Assert.Contains(AnswerResult.AlreadyResolved, answers);
+        var finished = await WaitForAsync(workflow, quota.TaskId, WorkflowStatus.MockCompleted);
+        Assert.NotEqual(quota.LastAttemptId, finished.LastAttemptId);
+        Assert.Equal(HumanAnswer.SwitchProvider, finished.Decision!.Answer);
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM workflow.continuations"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM workflow.human_decisions WHERE answer = 'Continue'"));
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM execution.attempts"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM execution.attempts WHERE subscription = 'Secondary' AND number = 2"));
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM infrastructure.inbox"));
+        await restarted.StopAsync();
+    }
+
+    private async Task<TaskCheckpoint> StartAndKillAsync(string scenario = "initial")
     {
         var start = new ProcessStartInfo("dotnet")
         {
@@ -61,6 +118,7 @@ public class ControllerRestartTests : PostgresScenario
             CreateNoWindow = true
         };
         start.Environment["FACTORY_RESTART_DATABASE"] = ConnectionString;
+        start.Environment["FACTORY_RESTART_SCENARIO"] = scenario;
         using var child = Process.Start(start)!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try

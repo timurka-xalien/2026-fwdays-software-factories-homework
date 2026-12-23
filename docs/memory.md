@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** Step 6 is implemented and tested on `homework`. The initial settings scope and physical schema names are provisional. Next is [Step 7](handoff.md#step-7--deterministic-mock-execution), deterministic mock execution and quota choices.
+**Resume here.** Step 7 is implemented and tested on `homework`. The mock settings scope and physical schema names are provisional. Next is [Step 8](handoff.md#step-8--worktrees-and-independent-verification), worktrees and independent verification.
 
 ## Agreed with the owner
 
@@ -189,13 +189,19 @@ The solution built with zero warnings and errors. The API returned HTTP 200 and 
 
 The Step 5 tests cover decision inputs. No live execution or paid use was attempted.
 
-## Current checkpoint · Step 6 human decisions
+## Step 6 · human decisions
 
 The [Workflow contract](../src/Factory.Module.Workflow/Contracts/ITaskWorkflow.cs) saves a task paused at one question. It reads current project settings at start and again when resolving the question. Continue creates a pending continuation in the same transaction. Cancel closes the question with no work scheduled. The first valid answer wins. See the [checkpoint rules](architecture.md#step-6-human-checkpoint).
 
 The solution built with zero warnings and errors. The API returned HTTP 200 and `Healthy` without a database. Offline tests passed 13 and skipped 17. The [full PostgreSQL rehearsal](../README.md#check-human-decisions) passed 30 tests with no skips. After killing the child controller process, a new host in another process read the identical pending question. Two concurrent answers produced one continuation. A v2 cancellation survived a v3 edit and a late Continue. A failed continuation left the question open, even when the same service saved unrelated work. The temporary server stopped and its files were removed. No persistent database was changed.
 
-There is no continuation consumer, agent launch, quota choice or dashboard yet. The initial implementation leaves a pending question unchanged if the project is archived. Archival policy for outstanding work remains open.
+Step 6 left continuation consumption and quota choices to Step 7. Archival policy for outstanding work remains open.
+
+## Current checkpoint · Step 7 deterministic mock execution
+
+[Workflow dispatch](architecture.md#step-7-dispatch-and-recovery) reconciles existing registrations before applying current settings to new attempts. Execution registers work independently. Its mock processor stages an outcome, Outbox message and EventLog entry together. Workflow handles the durable event and owns the quota decision. The opt-in worker uses only synthetic subscriptions. The provisional settings are attempt limit, billing, quota policy and a default-off secondary mock subscription. No real provider permission or paid use follows from them.
+
+The build had zero warnings and errors. The API returned HTTP 200 and `Healthy`. Offline tests passed 13 and skipped 27. The [full PostgreSQL rehearsal](../README.md#check-mock-execution) verified fifteen tables and passed all 40 tests. A populated Step 6 upgrade retained pending, ready and cancelled tasks. Restart recovered the same quota question and two switch answers created one secondary attempt. Losing the registration acknowledgement, retrying publication and competing processors preserved one outcome. After three failures under v1, a fourth request was denied under v2 and stayed blocked under v3. Revoking a switch before dispatch prevented the secondary attempt. The temporary server stopped and was removed. No persistent database, model or external agent was used.
 
 ## Open decisions
 
@@ -205,4 +211,4 @@ There is no continuation consumer, agent launch, quota choice or dashboard yet. 
 
 ## Next session
 
-Confirm the provisional settings scope before relying on it for [mock execution](handoff.md#step-7--deterministic-mock-execution). Keep KBD-01 for the factory to implement.
+Use a disposable synthetic repository for [Step 8](handoff.md#step-8--worktrees-and-independent-verification). Keep KBD-01 for the factory to implement. Confirm the provisional settings and schema names before persistent use.

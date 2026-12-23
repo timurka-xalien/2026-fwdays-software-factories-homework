@@ -186,11 +186,54 @@ namespace Factory.Module.Workflow.Persistence.Migrations
 
             modelBuilder.Entity("Factory.Module.Workflow.Persistence.Continuation", b =>
                 {
-                    b.Property<Guid>("QuestionId")
+                    b.Property<Guid>("RequestId")
                         .HasColumnType("uuid")
-                        .HasColumnName("question_id");
+                        .HasColumnName("request_id");
 
-                    b.HasKey("QuestionId");
+                    b.Property<Guid?>("AttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<string>("DeniedBecause")
+                        .HasColumnType("text")
+                        .HasColumnName("denied_because");
+
+                    b.Property<Guid?>("DispatchVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dispatch_version_id");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("Reaction")
+                        .HasColumnType("text")
+                        .HasColumnName("reaction");
+
+                    b.Property<Guid?>("ReactionVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reaction_version_id");
+
+                    b.Property<Guid?>("ResetVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reset_version_id");
+
+                    b.Property<string>("Subscription")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("subscription");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.HasKey("RequestId");
+
+                    b.HasIndex("AttemptId")
+                        .IsUnique();
+
+                    b.HasIndex("TaskId", "Number")
+                        .IsUnique();
 
                     b.ToTable("continuations", "workflow");
                 });
@@ -220,8 +263,35 @@ namespace Factory.Module.Workflow.Persistence.Migrations
 
                     b.ToTable("human_decisions", "workflow", t =>
                         {
-                            t.HasCheckConstraint("known_answer", "answer IN ('Continue', 'Cancel')");
+                            t.HasCheckConstraint("known_answer", "answer IN ('Continue', 'Cancel', 'WaitForReset', 'SwitchProvider', 'Stop')");
                         });
+                });
+
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.Question", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AfterAttempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("after_attempt");
+
+                    b.Property<string>("Prompt")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("prompt");
+
+                    b.Property<Guid>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaskId", "AfterAttempt")
+                        .IsUnique();
+
+                    b.ToTable("questions", "workflow");
                 });
 
             modelBuilder.Entity("Factory.Module.Workflow.Persistence.WorkflowTask", b =>
@@ -234,15 +304,6 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("project_id");
 
-                    b.Property<string>("Question")
-                        .IsRequired()
-                        .HasColumnType("text")
-                        .HasColumnName("question");
-
-                    b.Property<Guid>("QuestionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("question_id");
-
                     b.Property<Guid>("StartVersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("start_version_id");
@@ -253,6 +314,11 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                         .HasColumnName("started_at")
                         .HasDefaultValueSql("statement_timestamp()");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
                     b.HasKey("Id");
 
                     b.ToTable("tasks", "workflow");
@@ -260,26 +326,41 @@ namespace Factory.Module.Workflow.Persistence.Migrations
 
             modelBuilder.Entity("Factory.Module.Workflow.Persistence.Continuation", b =>
                 {
-                    b.HasOne("Factory.Module.Workflow.Persistence.Decision", null)
-                        .WithOne()
-                        .HasForeignKey("Factory.Module.Workflow.Persistence.Continuation", "QuestionId")
+                    b.HasOne("Factory.Module.Workflow.Persistence.WorkflowTask", null)
+                        .WithMany("Continuations")
+                        .HasForeignKey("TaskId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("Factory.Module.Workflow.Persistence.Decision", b =>
                 {
-                    b.HasOne("Factory.Module.Workflow.Persistence.WorkflowTask", null)
+                    b.HasOne("Factory.Module.Workflow.Persistence.Question", null)
                         .WithOne("Decision")
                         .HasForeignKey("Factory.Module.Workflow.Persistence.Decision", "QuestionId")
-                        .HasPrincipalKey("Factory.Module.Workflow.Persistence.WorkflowTask", "QuestionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Factory.Module.Workflow.Persistence.WorkflowTask", b =>
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.Question", b =>
+                {
+                    b.HasOne("Factory.Module.Workflow.Persistence.WorkflowTask", null)
+                        .WithMany("Questions")
+                        .HasForeignKey("TaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.Question", b =>
                 {
                     b.Navigation("Decision");
+                });
+
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.WorkflowTask", b =>
+                {
+                    b.Navigation("Continuations");
+
+                    b.Navigation("Questions");
                 });
 #pragma warning restore 612, 618
         }

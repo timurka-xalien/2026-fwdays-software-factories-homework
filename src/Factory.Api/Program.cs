@@ -24,7 +24,11 @@ namespace Factory.Api
             builder.Services.AddVerification(connectionString);
             builder.Services.AddWorkflow(connectionString);
             if (!string.IsNullOrWhiteSpace(connectionString))
+            {
                 builder.Services.AddHostedService<OutboxWorker>();
+                if (builder.Configuration.GetValue<bool>("Factory:EnableMockExecution"))
+                    builder.Services.AddHostedService<MockExecutionWorker>();
+            }
 
             var app = builder.Build();
             app.MapHealthChecks("/health");

@@ -8,23 +8,22 @@ public interface ITaskWorkflow
 
     Task<AnswerResult> AnswerAsync(Guid taskId, Guid questionId, HumanAnswer answer,
         CancellationToken cancellationToken = default);
+
+    Task<bool> ConfirmMockResetAsync(Guid taskId, Guid exhaustedAttemptId,
+        CancellationToken cancellationToken = default);
 }
 
-public enum HumanAnswer { Continue = 1, Cancel = 2 }
-public enum WorkflowStatus { WaitingForHuman, Ready, Cancelled }
-public enum AnswerResult { Applied, AlreadyResolved, QuestionNotFound, ProjectInactive }
+public enum HumanAnswer { Continue = 1, Cancel, WaitForReset, SwitchProvider, Stop }
+public enum WorkflowStatus
+{
+    WaitingForHuman, Ready, Cancelled, AwaitingOutcome, WaitingForReset, Stopped, Blocked, MockCompleted
+}
+public enum AnswerResult { Applied, AlreadyResolved, QuestionNotFound, ProjectInactive, AnswerNotAllowed }
+public enum QuestionKind { Start, Quota }
 
 public sealed record TaskCheckpoint(
     Guid TaskId, Guid ProjectId, Guid StartVersionId, DateTimeOffset StartedAt,
-    Guid QuestionId, string Question, HumanDecision? Decision)
-{
-    public WorkflowStatus Status => Decision?.Answer switch
-    {
-        null => WorkflowStatus.WaitingForHuman,
-        HumanAnswer.Continue => WorkflowStatus.Ready,
-        HumanAnswer.Cancel => WorkflowStatus.Cancelled,
-        _ => throw new InvalidOperationException("Unknown checkpoint answer.")
-    };
-}
+    Guid QuestionId, string Question, HumanDecision? Decision, WorkflowStatus Status,
+    QuestionKind Kind, Guid? LastAttemptId, bool CanSwitchProvider);
 
 public sealed record HumanDecision(HumanAnswer Answer, Guid ConfigurationVersionId, DateTimeOffset AnsweredAt);
