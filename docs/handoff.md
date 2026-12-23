@@ -1,6 +1,6 @@
 # Implementation handoff
 
-**Resume at [Step 3](#step-3--persistence).** The .NET 10 solution builds, the host responds and the first architecture rule is verified. No persistence, dashboard adaptation, product implementation, live agent run or homework proof exists yet.
+**Resume at [Step 3](#step-3--persistence)** for the pending naming decision, then [Step 4](#step-4--explicit-event-writing). The .NET 10 host, architecture rules and initial migrations are verified. No persistent database was provisioned. Event publication, dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 
@@ -23,19 +23,25 @@ Verified on Windows on `homework`. See the [README](../README.md#build-the-contr
 
 ## Step 2 · module visibility complete
 
-The owner selected ArchUnitNET with xUnit. The [visibility rule](../tests/Factory.ArchitectureTests/ModuleVisibilityTests.cs) runs against all four business modules. Execution contains an empty internal `StartAttemptHandler` for the control experiment. It launches nothing. The other three assemblies allow an empty selection for now. Extend the coverage check as they gain implementation types.
+The owner selected ArchUnitNET with xUnit. The [visibility rule](../tests/Factory.ArchitectureTests/ModuleVisibilityTests.cs) runs against all four business modules. Execution contains an empty internal `StartAttemptHandler` for the control experiment. It launches nothing. Since Step 3 the rule requires each module's internal context in the selection.
 
 Verified with `dotnet build Factory.slnx` and `dotnet test Factory.slnx --no-build`. All four cases passed. Exposing the handler still built but failed only Execution, naming the public type and the rule. Restoring it returned four passes. See the [reproduction steps](../README.md#check-module-visibility). A separate sandboxed run timed out connecting to the test host. The completed runs used local test host communication outside that sandbox.
 
 ## Step 3 · persistence
 
-Start with [migration ownership](architecture.md#shared-mappings-and-migration-ownership). The factory needs one atomic write for a state change and its durable events. Explain what would happen on a crash between separate commits. Review the proposed physical schema names and how to use an isolated empty database on the local PostgreSQL server before applying migrations. Keep connection details out of Git. The first proposed check is that only Infrastructure creates the shared tables.
+Implemented [migration ownership](architecture.md#shared-mappings-and-migration-ownership). The initial migrations use the proposed `projects`, `execution`, `verification`, `workflow` and `infrastructure` schemas. Confirm these names with the owner before adopting them in a persistent database. Keep connection details out of Git. No automatic startup migration.
+
+The build was clean, the host returned HTTP 200 and all nine tests passed. In a control build, removing the shared mappings from Execution left EF's pending-model check green but failed the explicit table check. Restored and retested. The [PostgreSQL rehearsal](../README.md#check-migration-ownership) verified five migration histories and exactly three shared tables on a temporary local PostgreSQL 14 instance, then stopped and removed it. The installed service was left alone. Global dotnet-ef 10.0.12 warned about EF runtime 10.0.16. All updates succeeded.
+
+## Step 4 · explicit event writing
+
+Begin with [explicit publication](architecture.md#agreed-explicit-publication). Implement `StageForPublication` with one message identity and no implicit commit. Use a disposable PostgreSQL database for the [rollback test](architecture.md#shared-mappings-and-migration-ownership). No business tables exist yet. A test fixture can stand in for state until the real handler exists. Distinguish testing the writer from verifying that a real handler calls it. Test [redelivery](architecture.md#proposed-recovery-tests) separately from atomic publication.
 
 ## Proposed sequence after setup
 
 | Step | Goal | Evidence to collect |
 | --- | --- | --- |
-| 3 | Add module contexts and PostgreSQL migrations | An empty database gets one set of shared tables |
+| 3 | Module contexts and PostgreSQL migrations implemented | Verified a single set of shared tables on an empty database |
 | 4 | Add explicit event writing, Outbox, Inbox and EventLog | A failed write rolls back and redelivery has one business effect |
 | 5 | Register projects and version settings | A past retry decision resolves to the settings used at that time |
 | 6 | Implement Workflow and human decisions | A pending question survives restart and a duplicate answer resumes once |

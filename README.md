@@ -2,7 +2,7 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-**Step 2 complete.** The ASP.NET Core controller answers a health check and [architecture tests](#check-module-visibility) enforce module visibility. Workflow, persistence, agent execution and independent verification are still to come.
+**Step 3 · persistence.** The controller has a health check, module visibility tests and [PostgreSQL migrations](#check-migration-ownership). The first schema layout has been tested on a disposable instance. Event publication, workflow, agent execution and independent verification are still to come.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
 - [Project memory](docs/memory.md) tracks agreed decisions, open questions and the next step.
@@ -63,11 +63,28 @@ dotnet build Factory.slnx
 dotnet test Factory.slnx --no-build
 ```
 
-Expect four passing cases, one per module. Only Execution contains an implementation type so far. The test explicitly checks that it selected [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs).
+Expect nine passing cases. Four check module visibility and five check persistence. Each visibility test checks that it selected the module's internal context.
 
-To reproduce the control failure, change that handler from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
+To reproduce the control failure, change [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
 
 The rule checks [compiled visibility](docs/architecture.md#agreed-contract-ownership). A test host timeout or zero discovered tests gives the factory no evidence about the change.
+
+## Check migration ownership
+
+The [five offline cases](tests/Factory.ArchitectureTests/MigrationOwnershipTests.cs) inspect the EF models and generated SQL. Each module must map the shared tables even though its migrations exclude them. Removing `MapSharedTablesForModule()` from [Execution](src/Factory.Module.Execution/Persistence/ExecutionDbContext.cs) should fail its case after a rebuild.
+
+To exercise actual migrations on Windows, use PowerShell 7.4+, `dotnet-ef` 10 and the PostgreSQL utilities `initdb`, `pg_ctl`, `createdb` and `psql` on PATH. Run from the repository root.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1
+```
+
+The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. The four business contexts create only their own `migration_history` tables. Infrastructure adds its history and `inbox`, `outbox` and `event_log`. Extend the expected table list when business tables arrive.
+
+On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final eight tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
+
+For future migrations use the owning project with `--startup-project src/Factory.Api`, `--context <Name>DbContext` and `--output-dir Persistence/Migrations`. Change the generated migration class to `internal` before rerunning the visibility checks.
 
 ## Try the first experiment
 

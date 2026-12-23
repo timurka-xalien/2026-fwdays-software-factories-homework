@@ -23,16 +23,11 @@ public class ModuleVisibilityTests
             .And().DoNotResideInNamespaceOrBelow($"{root}.Contracts")
             .And().DoNotHaveFullName($"{root}.{module}Module");
 
-        // The other modules are still empty. Keep a known type in the selection.
-        if (module == "Execution")
-        {
-            Assert.Contains(implementations.GetObjects(architecture),
-                type => type.FullName == "Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler");
-        }
+        Assert.Contains(implementations.GetObjects(architecture),
+            type => type.FullName == $"{root}.Persistence.{module}DbContext");
 
         implementations.Should().NotBePublic()
             .Because("only contracts and the module registration entry point may be public")
-            .WithoutRequiringPositiveResults()
             .Check(architecture);
     }
 }

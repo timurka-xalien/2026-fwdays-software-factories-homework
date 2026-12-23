@@ -6,6 +6,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Factory.Infrastructure/Factory.Infrastructure.csproj" />
     <ProjectReference Include="../Factory.Module.Projects/Factory.Module.Projects.csproj" />
     <ProjectReference Include="../Factory.Module.Workflow/Factory.Module.Workflow.csproj" />

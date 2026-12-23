@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** Step 2 is complete on `homework`. See the [implementation handoff](handoff.md) for the verified results and proposed roadmap.
+**Resume here.** Step 3 is implemented and tested on `homework` using provisional schema names. See the [implementation handoff](handoff.md) for the verified results and proposed roadmap.
 
 ## Agreed with the owner
 
@@ -159,9 +159,17 @@ Reviewed the assignment, both lecture notes, starter and assessment tooling, the
 
 Adding Execution → Workflow in a disposable copy failed restore with `MSB4006`. Removing the cycle restored the build.
 
-## Current checkpoint · Step 2 complete
+## Step 2 · module visibility
 
 [Module visibility](../README.md#check-module-visibility) is checked with ArchUnitNET and xUnit. The build passed with zero warnings and errors. The test run went from four passes to one expected Execution failure when `StartAttemptHandler` was public, then back to four passes after restoring `internal`. This handler has no behavior. The other three modules have no implementation types yet. Project dependency checks and independent verification remain open.
+
+## Current checkpoint · Step 3 persistence
+
+The API registers five internal EF Core contexts. The [migration rehearsal](../README.md#check-migration-ownership) applied the four initial business migrations first to a disposable PostgreSQL 14 instance. Each created only its own migration history. Infrastructure then added its history and the only Inbox, Outbox and EventLog tables. The rehearsal stopped and removed the temporary instance. No persistent database was changed.
+
+The build passed with zero warnings and errors. All nine tests passed. Removing Execution's shared mappings in a control build failed only its ownership case, even though EF detected no pending migration. Restoring the mapping returned the suite to green. The API still returned HTTP 200 and `Healthy`. No event writer, delivery or recovery behavior has been tested.
+
+The [schema names](architecture.md#agreed-database-boundaries) in the working tree are proposed. Confirm them before adopting this layout in a persistent database.
 
 ## Open decisions
 
@@ -171,4 +179,4 @@ Adding Execution → Workflow in a disposable copy failed restore with `MSB4006`
 
 ## Next session
 
-Start [Step 3](handoff.md#step-3--persistence) with persistence and migration ownership. Keep KBD-01 for the factory to implement.
+Resolve naming if still open, then start [Step 4](handoff.md#step-4--explicit-event-writing) with the explicit writer and a rollback experiment. Keep KBD-01 for the factory to implement.

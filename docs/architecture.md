@@ -118,7 +118,7 @@ Use one PostgreSQL database. Each business module owns its schema, internal EF C
 
 This keeps ownership visible in code and migrations while retaining a local transaction across schemas. It costs a migration set per module. PostgreSQL permissions still need separate configuration if an OS or database access boundary is required.
 
-The following names illustrate the agreed ownership. The physical names and table definitions remain open.
+Step 3 uses the following proposed physical names in the initial migrations. The ownership is agreed. Confirm naming with the owner before adopting the layout in a persistent database.
 
 | Schema | Context | Responsibility |
 | --- | --- | --- |
@@ -134,7 +134,9 @@ Each module context reuses the EF Core mappings for the same three infrastructur
 
 For an attempt completion, `ExecutionDbContext` tracks the attempt update, the Outbox message and the EventLog entry. Save all three together with one `SaveChangesAsync()` call. This operation needs only the Execution context. The background dispatcher delivers the event after commit.
 
-**Proposed migration test.** Inspect the generated migrations and apply them to an empty PostgreSQL database. Check that only the infrastructure migrations create the shared tables and that every module targets the same tables.
+**Step 3 migration checks.** The [shared mapping](../src/Factory.Infrastructure/Persistence/SharedTables.cs) binds `inbox`, `outbox` and `event_log` to `infrastructure` in all five contexts. Each schema has its own `migration_history`. EF records the excluded tables in each module snapshot but omits their creation from the migration. The initial business migrations are intentionally empty. The [offline and PostgreSQL checks](../README.md#check-migration-ownership) cover both the mappings and the resulting tables.
+
+**Crash boundary.** If Execution committed the outcome first and stopped before queuing the message, Workflow could wait indefinitely for a completed attempt. Publishing first could instead trigger verification for an outcome that never committed. The shared mappings allow a single transaction. Step 4 must still implement staging, show rollback and prove safe redelivery. The initial schema alone cannot enforce publication or append-only access.
 
 **Proposed rollback test.** Force the EventLog insert to fail while saving a completion. Read the database through a fresh context. The attempt should retain its prior state, with no pending completion message or history entry. Retry successfully and verify that the outcome and both records appear together.
 
