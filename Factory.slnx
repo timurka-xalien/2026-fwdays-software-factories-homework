@@ -7,4 +7,7 @@
     <Project Path="src/Factory.Module.Verification/Factory.Module.Verification.csproj" />
     <Project Path="src/Factory.Module.Workflow/Factory.Module.Workflow.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Factory.ArchitectureTests/Factory.ArchitectureTests.csproj" />
+  </Folder>
 </Solution>

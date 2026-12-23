@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.7.0" />
+    <PackageReference Include="TngTech.ArchUnitNET.xUnit" Version="0.13.5" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Factory.Module.Execution/Factory.Module.Execution.csproj" />
+    <ProjectReference Include="../../src/Factory.Module.Projects/Factory.Module.Projects.csproj" />
+    <ProjectReference Include="../../src/Factory.Module.Verification/Factory.Module.Verification.csproj" />
+    <ProjectReference Include="../../src/Factory.Module.Workflow/Factory.Module.Workflow.csproj" />
+  </ItemGroup>
+</Project>

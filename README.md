@@ -2,7 +2,7 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-**Step 1 complete.** The ASP.NET Core controller starts and answers a health check. The five libraries establish project boundaries. Workflow, persistence, agent execution and independent verification are still to come.
+**Step 2 complete.** The ASP.NET Core controller answers a health check and [architecture tests](#check-module-visibility) enforce module visibility. Workflow, persistence, agent execution and independent verification are still to come.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
 - [Project memory](docs/memory.md) tracks agreed decisions, open questions and the next step.
@@ -28,7 +28,7 @@ In another PowerShell window, run `Invoke-RestMethod http://127.0.0.1:5080/healt
 
 ### Why the reference points one way
 
-The solution lists the six projects. Each `.csproj` says which other projects it uses. Inspect the direct references with PowerShell.
+The solution lists six production projects and one test project. Inspect the direct production references with PowerShell.
 
 ```powershell
 Get-ChildItem src -Directory | ForEach-Object {
@@ -52,7 +52,22 @@ Workflow will request an attempt and later receive an `AttemptCompleted` event. 
 <ProjectReference Include="../Factory.Module.Workflow/Factory.Module.Workflow.csproj" />
 ```
 
-Run `dotnet build Factory.slnx`. MSBuild cannot build either module first because each needs the other. On SDK 10.0.300, restore failed with `MSB4006`. Remove the line and build again. A successful build still allows accidental public implementation types. That is the next [architecture check](docs/architecture.md#agreed-contract-ownership).
+Run `dotnet build Factory.slnx`. MSBuild cannot build either module first because each needs the other. On SDK 10.0.300, restore failed with `MSB4006`. Remove the line and build again.
+
+## Check module visibility
+
+Run the [ArchUnitNET rule](tests/Factory.ArchitectureTests/ModuleVisibilityTests.cs) from the Git root.
+
+```powershell
+dotnet build Factory.slnx
+dotnet test Factory.slnx --no-build
+```
+
+Expect four passing cases, one per module. Only Execution contains an implementation type so far. The test explicitly checks that it selected [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs).
+
+To reproduce the control failure, change that handler from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
+
+The rule checks [compiled visibility](docs/architecture.md#agreed-contract-ownership). A test host timeout or zero discovered tests gives the factory no evidence about the change.
 
 ## Try the first experiment
 

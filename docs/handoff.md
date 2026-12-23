@@ -1,12 +1,12 @@
 # Implementation handoff
 
-**Resume at [Step 2](#step-2--module-boundaries).** The .NET 10 solution builds and the API host responds. The libraries have project references only. No dashboard adaptation, product implementation, live agent run or homework proof exists yet.
+**Resume at [Step 3](#step-3--persistence).** The .NET 10 solution builds, the host responds and the first architecture rule is verified. No persistence, dashboard adaptation, product implementation, live agent run or homework proof exists yet.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 
 ## How to work together
 
-Read [AGENTS.md](../AGENTS.md) and [project memory](memory.md) first. Explain the problem, the trade-off and the change in each small step. Show the owner how to reproduce a result and, where useful, how to make the check fail. Discuss one unresolved decision at a time. Keep agreed decisions settled unless new evidence changes the trade-off. Prefer explicit code and defer extra machinery until a concrete need appears.
+Read [AGENTS.md](../AGENTS.md) and [project memory](memory.md) first. Skip general development tutorials. Focus on factory patterns and how the controller behaves in concrete scenarios, including failure, recovery and evidence. Discuss one unresolved decision at a time. Keep agreed decisions settled unless new evidence changes the trade-off. Prefer explicit code and defer extra machinery until a concrete need appears.
 
 At the end of each step, update the checkpoint in memory with what actually ran, the result, any remaining risk and the next step. Keep this handoff aligned with that checkpoint. Examples, proposed tests and the sequence below are planning aids.
 
@@ -21,17 +21,20 @@ Verified on Windows on `homework`. See the [README](../README.md#build-the-contr
 - `dotnet build Factory.slnx` succeeded from clean sources with zero warnings and errors. The built API returned HTTP 200 and `Healthy` at `/health` on loopback. The process was stopped.
 - In a temporary copy, adding Execution → Workflow closed a cycle and failed restore with `MSB4006`. Removing the extra reference restored the clean build. The course baseline below also passed again.
 
-## Step 2 · module boundaries
+## Step 2 · module visibility complete
 
-Explain why the compiler accepts a public handler even though it violates our contract rule. Discuss test tooling with the owner before adding packages. xUnit is agreed. ArchUnitNET versus NetArchTest remains open.
+The owner selected ArchUnitNET with xUnit. The [visibility rule](../tests/Factory.ArchitectureTests/ModuleVisibilityTests.cs) runs against all four business modules. Execution contains an empty internal `StartAttemptHandler` for the control experiment. It launches nothing. The other three assemblies allow an empty selection for now. Extend the coverage check as they gain implementation types.
 
-Proposed first exercise — add `tests/Factory.ArchitectureTests` and a small Execution type to exercise the rule. Make the type public outside Contracts and the registration entry point, show that the build passes but the test fails, then restore internal visibility and rerun. Ensure the test actually examines Execution. Add unit and integration test projects when needed.
+Verified with `dotnet build Factory.slnx` and `dotnet test Factory.slnx --no-build`. All four cases passed. Exposing the handler still built but failed only Execution, naming the public type and the rule. Restoring it returned four passes. See the [reproduction steps](../README.md#check-module-visibility). A separate sandboxed run timed out connecting to the test host. The completed runs used local test host communication outside that sandbox.
+
+## Step 3 · persistence
+
+Start with [migration ownership](architecture.md#shared-mappings-and-migration-ownership). The factory needs one atomic write for a state change and its durable events. Explain what would happen on a crash between separate commits. Review the proposed physical schema names and how to use an isolated empty database on the local PostgreSQL server before applying migrations. Keep connection details out of Git. The first proposed check is that only Infrastructure creates the shared tables.
 
 ## Proposed sequence after setup
 
 | Step | Goal | Evidence to collect |
 | --- | --- | --- |
-| 2 | Enforce module boundaries | A forbidden dependency or public implementation fails a test |
 | 3 | Add module contexts and PostgreSQL migrations | An empty database gets one set of shared tables |
 | 4 | Add explicit event writing, Outbox, Inbox and EventLog | A failed write rolls back and redelivery has one business effect |
 | 5 | Register projects and version settings | A past retry decision resolves to the settings used at that time |

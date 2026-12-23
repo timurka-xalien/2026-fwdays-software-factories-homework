@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** Step 1 is complete on `homework`. See the [implementation handoff](handoff.md) for the verified build, the next lesson and the proposed roadmap.
+**Resume here.** Step 2 is complete on `homework`. See the [implementation handoff](handoff.md) for the verified results and proposed roadmap.
 
 ## Agreed with the owner
 
@@ -8,7 +8,7 @@
 - Use C# for the backend. Base the UI on [Factory Control Room](https://github.com/koldovsky/project-factory-dashboard), including its task workspace as a reference for human decisions. Preserve the MIT notice when reusing code.
 - Use dim autonomy so an agent can ask a question and a task can wait for its owner.
 - Discuss one decision at a time. Explain the options and trade-offs before asking the owner to choose. Record a choice only after confirmation.
-- Build together in small, explained steps. Discuss the theory and the decisions before implementing. Keep durable project knowledge here.
+- Build together in small steps. Discuss factory principles, patterns and operational decisions in detail. Skip general software development explanations. Keep durable project knowledge here.
 - Prefer explicit control flow. Make side effects visible at the call site and encapsulate repeated work in named methods.
 - Prefer the simplest design that meets a demonstrated need. Revisit additional mechanisms when a concrete problem justifies them.
 - Work in the fork's `homework` branch. Keep the course factory under `.example/`.
@@ -44,7 +44,7 @@ Use a transactional Inbox keyed by `(MessageId, HandlerId)` plus business-level 
 
 Keep a separate append-only PostgreSQL `EventLog` with the [standard event envelope](run-history.md#standard-event-envelope). Commit one history entry per published event alongside the state change and Outbox message. Redelivery leaves the original entry unchanged. Current state remains in relational tables.
 
-Use PostgreSQL with EF Core 10 and Npgsql, SignalR for live updates, Serilog and OpenTelemetry for diagnostics, and xUnit for tests. See [backend architecture](architecture.md) for the reasoning and an example. The architecture test library is still open.
+Use PostgreSQL with EF Core 10 and Npgsql, SignalR for live updates, Serilog and OpenTelemetry for diagnostics, and xUnit for tests. Use ArchUnitNET with xUnit for architecture checks. See [backend architecture](architecture.md) for the reasoning and an example.
 
 Use one PostgreSQL database with a separate schema, internal EF Core `DbContext` and migrations per business module. Each module maps the shared Inbox, Outbox and EventLog tables for atomic writes and excludes them from its migrations. Only `InfrastructureDbContext` owns [shared table migrations](architecture.md#shared-mappings-and-migration-ownership).
 
@@ -153,20 +153,22 @@ Created `homework` from `main` at `6dbfbfc`. Moved CSV-01, its tests, package an
 
 Reviewed the assignment, both lecture notes, starter and assessment tooling, the lab's 35 result logs and sampled video frames, the public replays and the course dashboard references. Full lecture recordings were not present in the fork or supplied links. The starter tests passed and the demo reproduced both expected verdicts. No product implementation or homework evidence yet.
 
-## Current checkpoint · Step 1 complete
+## Step 1 · solution setup
 
 [Factory.slnx](../Factory.slnx) contains the API, Infrastructure and four module projects under `src/`. Only the host has application code. Verified all six direct reference lists and a clean build with SDK 10.0.300, zero warnings and zero errors. The host answered `200 Healthy` on loopback. The course tests passed again. See the [build and failure exercise](../README.md#build-the-controller).
 
-Adding Execution → Workflow in a disposable copy failed restore with `MSB4006`. Removing the cycle restored the build. Accidental public implementations can still compile. No architecture tests or business behavior exist yet.
+Adding Execution → Workflow in a disposable copy failed restore with `MSB4006`. Removing the cycle restored the build.
+
+## Current checkpoint · Step 2 complete
+
+[Module visibility](../README.md#check-module-visibility) is checked with ArchUnitNET and xUnit. The build passed with zero warnings and errors. The test run went from four passes to one expected Execution failure when `StartAttemptHandler` was public, then back to four passes after restoring `internal`. This handler has no behavior. The other three modules have no implementation types yet. Project dependency checks and independent verification remain open.
 
 ## Open decisions
 
-1. Select the architecture test tooling for the first module boundary check.
-2. What concrete restrictions should the local agent processes use, and which isolation tests must pass before VPS deployment?
-3. Which actions require human approval, and what limits apply to attempts, time and cost?
-4. Where should tasks and notifications live?
-5. How much engineering detail should each lesson cover?
+1. What concrete restrictions should the local agent processes use, and which isolation tests must pass before VPS deployment?
+2. Which actions require human approval, and what limits apply to attempts, time and cost?
+3. Where should tasks and notifications live?
 
 ## Next session
 
-Start [Step 2](handoff.md#step-2--module-boundaries) by explaining which mistakes the build misses and discussing the test tooling. Keep KBD-01 for the factory to implement.
+Start [Step 3](handoff.md#step-3--persistence) with persistence and migration ownership. Keep KBD-01 for the factory to implement.

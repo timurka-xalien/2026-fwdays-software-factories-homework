@@ -41,7 +41,9 @@ Each module owns its public interfaces, request and response types, and publishe
 
 Workflow can reference Projects, Execution and Verification to use their contracts. For example, Execution defines both the interface for requesting an attempt and the `AttemptCompleted` event. Workflow calls that interface and handles that event. Execution publishes the event through the dispatcher without referencing Workflow. Both interactions need just one project reference, from Workflow to Execution.
 
-Architecture tests should flag an Execution dependency on Workflow, public implementation types, access to another module's domain entities or database context, and domain code that depends on infrastructure. A useful negative test is to make an Execution handler public and confirm that the boundary test fails even though the solution still compiles.
+The [ArchUnitNET and xUnit test](../tests/Factory.ArchitectureTests/ModuleVisibilityTests.cs) checks each module assembly. Public types are allowed in its own `Factory.Module.<Name>.Contracts` namespace and descendants, plus the exact registration type `Factory.Module.<Name>.<Name>Module`. This checks names and visibility. It cannot establish that a type in that namespace belongs there or that it lives in the corresponding source folder.
+
+The [control failure](../README.md#check-module-visibility) identifies an exposed handler even when the solution compiles. This public test gives an agent local feedback. Independent acceptance will require trusted checks and evidence tied to the candidate commit. Checks for project references, cross-module dependencies and domain independence remain future work.
 
 ## Agreed module boundaries
 
@@ -205,7 +207,7 @@ Use a mock attempt that produces a candidate eligible for verification.
 | Live dashboard updates | SignalR |
 | Structured application logs | Serilog |
 | Traces and metrics | OpenTelemetry |
-| Automated tests | xUnit |
+| Automated tests | xUnit with ArchUnitNET for architecture checks |
 
 ## Worked example — answering a quota question
 
@@ -219,4 +221,4 @@ Three different checks would teach us different things.
 - A PostgreSQL integration test submits the same answer concurrently and checks that exactly one continuation was recorded. Starting an agent reliably after a crash is a separate recovery problem.
 - An architecture test checks that the decision rules have no direct dependency on a provider CLI adapter.
 
-The quota-answer transaction and its tests are proposals. The four business module boundaries are agreed. The architecture test library and the mechanism for launching verification processes remain open. No tests described here have run yet.
+The quota-answer transaction and its tests are proposals. The four business module boundaries are agreed. The mechanism for launching verification processes remains open.
