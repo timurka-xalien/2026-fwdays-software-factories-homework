@@ -1,11 +1,149 @@
 # Project memory
 
+**Resume here.** See the [implementation handoff](handoff.md) for the first build, decision rationale, proposed roadmap and verified baseline. The next session starts implementation on `homework`.
+
 ## Agreed with the owner
 
 - Build a production-quality AI software factory for both professional and personal projects, starting with the Fwdays homework.
-- Use C# for the backend. Base the UI on the course example. Use dim autonomy so an agent can ask a question and a task can wait for its owner.
+- Use C# for the backend. Base the UI on [Factory Control Room](https://github.com/koldovsky/project-factory-dashboard), including its task workspace as a reference for human decisions. Preserve the MIT notice when reusing code.
+- Use dim autonomy so an agent can ask a question and a task can wait for its owner.
+- Discuss one decision at a time. Explain the options and trade-offs before asking the owner to choose. Record a choice only after confirmation.
 - Build together in small, explained steps. Discuss the theory and the decisions before implementing. Keep durable project knowledge here.
+- Prefer explicit control flow. Make side effects visible at the call site and encapsulate repeated work in named methods.
+- Prefer the simplest design that meets a demonstrated need. Revisit additional mechanisms when a concrete problem justifies them.
 - Work in the fork's `homework` branch. Keep the course factory under `.example/`.
+- Start with a very small, controlled reference project, then use the factory to implement a small pet project.
+
+## Agreed backend architecture
+
+Build a C# modular monolith on .NET 10 LTS and ASP.NET Core. Use vertical slices, Clean Architecture dependency rules and domain-driven design selectively. Check module dependencies with architecture tests.
+
+Use one class library per controller module with vertical slices inside it. Name module projects `Factory.Module.<Name>`. Keep public contracts in each module's own `Contracts/` folder. Only contracts and module registration entry points are public. Enforce [contract ownership](architecture.md#agreed-contract-ownership) with architecture tests.
+
+Use one [`Factory.Infrastructure` library](architecture.md#shared-infrastructure) for shared messaging and persistence. It contains no business rules or references to business modules. Domain entities stay independent of it. Modules own their business event contracts.
+
+`Factory.Module.Projects` owns project registration, updates, archival and project-level settings for repositories, agents, execution and verification. The other modules apply these settings within their responsibilities.
+
+Use current project settings at each decision, including retries and resumes. Projects creates an immutable version of the effective configuration on every change, excluding secrets. Task starts, execution attempts and workflow decisions (including denied retries) each reference the version they used. See [configuration history](run-history.md#configuration-history).
+
+`Factory.Module.Workflow` owns the task lifecycle, orchestration, retry decisions and human decisions. A task waiting for input requires a valid decision to resume. Duplicate answers cannot schedule duplicate continuations. Cancelled tasks cannot resume.
+
+`Factory.Module.Execution` runs inside the controller. It launches the coding agent CLI directly through a provider adapter, monitors attempt files and reports outcomes to Workflow. Only Workflow changes task status.
+
+`Factory.Module.Verification` owns independent checks, evidence and verdicts tied to the exact commit SHA and versions of the requirements and checks. Workflow decides how to act on a verdict.
+
+Use direct calls through public module contracts for immediate answers and registering work. Report asynchronous outcomes such as attempt completion, quota exhaustion and verification verdicts through durable events. See [module communication](architecture.md#agreed-module-communication).
+
+Use an [explicit event writer](architecture.md#agreed-explicit-publication). The feature handler selects the event, calls `StageForPublication` to prepare paired Outbox and EventLog entries in its context, then saves. The writer never commits or dispatches. Avoid automatic domain event collection.
+
+Use a PostgreSQL transactional outbox. Commit each event with its state change. A controller `BackgroundService` polls and dispatches events in process without a separate broker. Handlers must tolerate redelivery after a crash. See [delivery and recovery tests](architecture.md#agreed-delivery-mechanism).
+
+Use a transactional Inbox keyed by `(MessageId, HandlerId)` plus business-level duplicate protection. Include `TaskId` and `AttemptId` where applicable so events and handler receipts can be traced to the work they describe.
+
+Keep a separate append-only PostgreSQL `EventLog` with the [standard event envelope](run-history.md#standard-event-envelope). Commit one history entry per published event alongside the state change and Outbox message. Redelivery leaves the original entry unchanged. Current state remains in relational tables.
+
+Use PostgreSQL with EF Core 10 and Npgsql, SignalR for live updates, Serilog and OpenTelemetry for diagnostics, and xUnit for tests. See [backend architecture](architecture.md) for the reasoning and an example. The architecture test library is still open.
+
+Use one PostgreSQL database with a separate schema, internal EF Core `DbContext` and migrations per business module. Each module maps the shared Inbox, Outbox and EventLog tables for atomic writes and excludes them from its migrations. Only `InfrastructureDbContext` owns [shared table migrations](architecture.md#shared-mappings-and-migration-ownership).
+
+## Agreed controller deployment plan
+
+1. Run the controller and dashboard directly on the owner's Windows machine for easy startup and debugging. Connect to the existing PostgreSQL server. The first version must run without Docker.
+2. Once the local version works, package and test it using the existing local Docker installation.
+3. Once stable, deploy the containerized factory to the owner's existing Docker VPS alongside other applications.
+
+Keep deployment-specific paths and connection details out of the application logic and credentials out of Git. Database hosting for later stages remains open.
+
+## Agreed local execution
+
+Use [direct CLI execution](architecture.md#direct-cli-execution) with per-attempt files outside the implementation worktree. This replaces the earlier plan for a dedicated .NET worker and a custom startup protocol. Defer remote execution and a separate supervisor until a concrete need arises.
+
+Local Windows agents may continue during controller downtime. Accept delayed timeouts without a separate watchdog. Enforce deadlines while online and at startup. Verify PID, OS creation time and executable path before resuming monitoring or stopping an overdue agent. Check for surviving writers and reconcile external effects before retrying. Use `AskHuman` if ownership is uncertain. Revisit the [local restart policy](run-history.md#agreed-local-restart-policy) before unattended VPS deployment.
+
+After reconciliation, [verify a new eligible commit](run-history.md#agreed-recovery-of-candidate-commits) before launching another coding agent. Keep the attempt recorded as interrupted. A pass returns to the normal workflow, a failure or absent candidate triggers retry evaluation, and an inconclusive verdict requires human input.
+
+## Agreed isolation roadmap
+
+Start with logical isolation on native Windows for controlled, synthetic projects. Use separate workspaces, restricted tools and minimal agent environments. Processes running as the same user may still access the same files. Do not claim OS-enforced separation on this basis.
+
+Use separate, restricted Linux users as the primary VPS agent isolation approach for now. Revisit it if testing reveals gaps. The Docker rollout for the controller and dashboard still stands. How a containerized controller requests short-lived processes under host identities is an open deployment detail.
+
+Before VPS deployment, test file and network restrictions under the actual identities, including access to the other hosted applications, Docker socket, private checks, evidence and database. Review shared Git metadata and resource limits separately.
+
+## Agreed storage responsibilities
+
+- PostgreSQL holds structured workflow state, checkpoints, execution history, decisions, metrics and artifact references.
+- A protected filesystem outside worktrees holds detailed execution logs and artifacts. Preserve them independently of agent process lifetime for later investigation.
+- Git holds versioned project knowledge, source code, public tests and reviewed lessons. Keep private cases and raw traces out of Git.
+
+See [run history](run-history.md) for course evidence and the proposed recovery test. Trace detail, retention, disk quotas and backups remain open.
+
+## Agreed workspace strategy
+
+Use linked Git worktrees from the first version. Keep agent edits separate from the owner's checkout. Worktrees share branch references and, by default, repository configuration. Enforce access to Git metadata, other workspaces and independent checks separately. See [Git worktree sharing rules](https://git-scm.com/docs/git-worktree#_refs).
+
+- Keep one implementation worktree and task branch across attempts, agent changes, pauses and review. Retain failed and cancelled work for inspection. Merged tasks are eligible for cleanup.
+- An authorized retry [continues in place](run-history.md#agreed-recovery-of-uncommitted-edits). Preserve staged, unstaged and untracked files for the next agent to inspect. Skip automatic snapshots and checkpoint commits.
+- For each candidate commit, create a fresh verification worktree at the exact recorded SHA. Build and test there. Persist the evidence before removing the verification worktree. A verdict applies only to the tested SHA.
+
+Proposed test — leave a required source file untracked in the implementation worktree. Confirm the clean verification build catches its absence and blocks acceptance. Keep this separate from the KBD-01 whole-line conversion defect.
+
+## Agreed Git and PR workflow
+
+- Agents use Git directly in their assigned worktree and commit to the assigned task branch. Skip custom Git wrappers for the initial version.
+- Use one early draft PR per task. After the first commit, the agent pushes its task branch to the authorized project remote and opens the draft. Later pushes update the same PR. This timing is fixed. Do not add a PR timing setting.
+- The draft can contain unverified work. Verify the exact candidate SHA independently. A new commit needs fresh evidence. Opening a draft grants no merge or release authority.
+- Keep routine project PRs separate from the [single upstream homework submission](../assignment.md). The instructor's repository is not a target for automatic task PRs.
+
+Proposed recovery test — interrupt the agent after the remote creates the draft but before the controller saves its number. On retry, find the existing PR by repository, head and base, then record its identity without creating a duplicate.
+
+## Agreed agent integration strategy
+
+Use a provider-independent C# runner interface with CLI adapters. Keep provider commands and output parsing in the adapters. This lets us exercise the same workflow and independent checks with different coding agents.
+
+1. Use a deterministic mock runner to test controller behavior without model calls.
+2. Integrate Claude Code CLI first and run KBD-01 end to end.
+3. Integrate Codex CLI second and repeat KBD-01 under the same acceptance rules to verify that the controller works with either provider.
+
+This order is for implementation. It does not set a permanent provider preference for projects.
+
+Custom agents built on model APIs and local model integrations are out of scope.
+
+## Agreed billing policy
+
+- Both Codex CLI and Claude Code must support subscription and API-key authentication. The default is subscription mode, using only the allowance included with the selected plan.
+- Never fall back to API billing, paid overages, purchased credits or automatic purchases in subscription mode. This applies to retries and resumed runs too.
+- API mode is an explicit choice through the same CLI adapters. No API budget or paid run has been approved.
+
+Proposed enforcement for the first integration — verify the effective login and provider billing safeguards before starting. If paid usage cannot be ruled out, save the task and pause. Test these cases with the mock runner. No billing controls have been implemented yet.
+
+Provider references for implementation — [Claude usage credits](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans) and [Codex credits](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business). Recheck current controls before a live run.
+
+## Agreed subscription quota policy
+
+Configure quota handling per project. Save a checkpoint when the selected subscription runs out. The default is `AskHuman`. Quota exhaustion alone gives no verdict on the candidate.
+
+| Policy | Behavior |
+| --- | --- |
+| `AskHuman` | Pause and request a decision in Factory Control Room. Offer waiting for reset, switching to an authorized provider when available, or stopping. Keep the task paused until the owner decides. |
+| `WaitForReset` | Wait for the selected provider's included allowance to become available before resuming. |
+| `SwitchProvider` | Resume from the checkpoint using another subscription allowed by the project. |
+| `Stop` | End execution and retain progress for inspection. |
+
+Every policy preserves subscription-only billing. A switch cannot grant new data-sharing permissions or authorize spending.
+
+Proposed first mock test — exhaust the quota, restart the controller and verify that the same decision is still pending. No new attempt starts before the answer. Deliver the same valid switch decision twice and verify a single continuation on the selected subscription.
+
+## Reference project and later ideas
+
+- The owner chose a Windows-only Russian ↔ English keyboard layout converter as the reference project. See the [draft task card](KBD-01.md). The Windows-only requirement applies to the target application.
+- Use a reusable C# conversion library with a thin Windows CLI. The [CLI contract](KBD-01.md#agreed-cli-contract) reads UTF-8 stdin to EOF, converts the final word of the whole input once and writes exact UTF-8 stdout without an added newline. Defer desktop integration.
+- Conversion is bidirectional. Swap each original letter independently within the last word, including mixed scripts. Examples include `Ghbdtn мир` ↔ `Ghbdtn vbh` and `Gривет` ↔ `Пhbdtn`.
+- Resolve each ambiguous punctuation mark using the nearest English or Russian letter in the original last word. Prefer the preceding letter on ties. Preserve the mark if there is no such letter. A round trip can lose information.
+- Map standard Windows US English QWERTY ↔ Russian ЙЦУКЕН by physical key position and Shift state, including punctuation and shifted symbols.
+- Convert only the final uninterrupted sequence of non-whitespace characters, including punctuation. Preserve the prefix, trailing whitespace and unmapped characters exactly. Never search earlier words for a match. Empty and whitespace-only inputs stay unchanged. For the later desktop app, apply this rule to text before the cursor.
+- The agreed KBD-01 control defect is whole-line conversion. The independent checker must reject `Руддщ Привет` for input `Hello Ghbdtn` because the prefix changed. The required result is `Hello Привет`. This is a planned experiment.
+- Later pet project ideas include a desktop tool for correcting text already typed and an Instagram profile tool that takes a profile URL and retrieves profile information and the ten most recent posts with text and images.
 
 ## Current checkpoint · preparation
 
@@ -15,11 +153,12 @@ Reviewed the assignment, both lecture notes, starter and assessment tooling, the
 
 ## Open decisions
 
-1. Which small, publishable product feature should the factory deliver first? A synthetic webhook receiver that records each event once even after redelivery would give us a precise defect to test.
-2. Confirm the UI reference. The separate MIT-licensed Factory Control Room includes a monitor and a decision workspace. The fork includes a static report.
-3. Choose the initial runtime and agent. A possible starting point is a local ASP.NET Core service on .NET 10, persistent storage and one isolated worker. Start with a deterministic test worker, then add the chosen coding agent. No provider or budget is agreed.
-4. Define which decisions the owner keeps. Proposed initial scope is human approval of requirements, additional attempts, merge and release. Clarifications can happen at any stage. Agree on actual time, attempt and cost limits before paid runs.
+1. Select the SDK policy and test tooling as the first implementation steps need them. Keep the product change for the factory to perform.
+2. What concrete restrictions should the local agent processes use, and which isolation tests must pass before VPS deployment?
+3. Which actions require human approval, and what limits apply to attempts, time and cost?
+4. Where should tasks and notifications live?
+5. How much engineering detail should each lesson cover?
 
 ## Next session
 
-Resolve the open questions. Write one [task card](../task-template.md) together and predict how to distinguish a real rejection from missing evidence. Agree on the first negative test before writing production code. Keep proposed choices here until the owner confirms them.
+Begin with [Step 1](handoff.md#first-implementation-session) when the owner starts the implementation session. Explain the solution and references, scaffold the .NET 10 projects and verify the build. The proposed mock scenario comes later. No backend code has been written.

@@ -1,0 +1,83 @@
+# Implementation handoff
+
+**Resume at Step 1, solution setup.** The owner is learning how to build a production-quality AI software factory for the Fwdays homework and later for personal and professional work. The design is recorded. No .NET solution, dashboard adaptation, product implementation, live agent run or homework proof exists yet.
+
+Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
+
+## How to work together
+
+Read [AGENTS.md](../AGENTS.md) and [project memory](memory.md) first. Explain the problem, the trade-off and the change in each small step. Show the owner how to reproduce a result and, where useful, how to make the check fail. Discuss one unresolved decision at a time. Keep agreed decisions settled unless new evidence changes the trade-off. Prefer explicit code and defer extra machinery until a concrete need appears.
+
+At the end of each step, update the checkpoint in memory with what actually ran, the result, any remaining risk and the next step. Keep this handoff aligned with that checkpoint. Examples, proposed tests and the sequence below are planning aids.
+
+## First implementation session
+
+When the owner asks to start implementation, begin with a small buildable solution. Explain the direction of references before wiring them. The six production projects and their responsibilities are agreed. The paths, solution format and test project grouping below are proposed.
+
+```text
+Factory.slnx
+src/
+  Factory.Api/
+  Factory.Infrastructure/
+  Factory.Module.Projects/
+  Factory.Module.Workflow/
+  Factory.Module.Execution/
+  Factory.Module.Verification/
+tests/
+  Factory.ArchitectureTests/
+  Factory.UnitTests/
+  Factory.IntegrationTests/
+```
+
+1. Check `git status -sb`, `dotnet --version` and `dotnet --list-sdks`. At handoff the local default was SDK 11.0.101 and SDK 10.0.300 was installed. Target `net10.0` deliberately. A repository `global.json` for SDK 10 is an option to discuss. No SDK pin or package versions have been chosen.
+2. Start with the host and module libraries. Add tests as each check becomes useful. The host wires dependencies. Modules can use Infrastructure. Infrastructure never references business modules. Workflow can consume the other three modules' public contracts. Execution owns its completion event, so it has no dependency on Workflow. See [contract ownership](architecture.md#agreed-contract-ownership).
+3. Keep generated build outputs, local settings, logs and credentials out of Git. The starter ignore rules cover only the teaching fixture. Review the intended files before committing.
+4. Demonstrate a clean build and inspect the project reference graph. If using the proposed layout, run `dotnet build Factory.slnx` and `dotnet sln Factory.slnx list`. Record the actual commands and results. The first build needs no running PostgreSQL instance, Docker, provider login or agent process.
+
+The next proposed lesson is an architecture test. Deliberately expose an internal handler, show the test fail, restore the visibility and show it pass. ArchUnitNET versus NetArchTest remains open.
+
+## Proposed sequence after setup
+
+| Step | Goal | Evidence to collect |
+| --- | --- | --- |
+| 2 | Enforce module boundaries | A forbidden dependency or public implementation fails a test |
+| 3 | Add module contexts and PostgreSQL migrations | An empty database gets one set of shared tables |
+| 4 | Add explicit event writing, Outbox, Inbox and EventLog | A failed write rolls back and redelivery has one business effect |
+| 5 | Register projects and version settings | A past retry decision resolves to the settings used at that time |
+| 6 | Implement Workflow and human decisions | A pending question survives restart and a duplicate answer resumes once |
+| 7 | Exercise Execution with a deterministic mock | Simulate quota exhaustion and recovery without a model call |
+| 8 | Add worktrees and independent verification | A missing untracked file fails the clean build at the candidate SHA |
+| 9 | Integrate Claude Code CLI | Run the approved KBD-01 scenario and save evidence for both candidates |
+| 10 | Adapt Factory Control Room | A person can inspect the task and resolve a pending decision |
+| 11 | Demonstrate KBD-01 end to end | Reproduce the rejection and acceptance through the factory |
+| 12 | Add Codex CLI | Repeat the same scenario under the same acceptance rules |
+
+## Decisions easy to lose between sessions
+
+| Decision | Why it matters |
+| --- | --- |
+| [Dim autonomy](memory.md#agreed-subscription-quota-policy) | A blocked task can wait for its owner without keeping a model session open. A duplicate answer cannot schedule a second continuation. |
+| [Direct CLI execution](architecture.md#direct-cli-execution) | Execution launches the selected CLI itself. This supersedes the earlier `Factory.Worker` executable, custom `--request` protocol and worker IPC. Files let the controller catch up without reconnecting to a process stream. |
+| [Local restart policy](run-history.md#agreed-local-restart-policy) | The owner accepts delayed timeout enforcement during controller downtime to avoid a watchdog. Confirm process identity and worktree ownership before acting. Revisit this before unattended VPS deployment. |
+| [Recovery](run-history.md#agreed-recovery-of-candidate-commits) | An interrupted attempt can yield a valid commit. Check that SHA first. Authorized retries keep uncommitted edits in place. The simplicity costs us an automatic backup if later edits overwrite them. |
+| [Live settings and immutable history](run-history.md#configuration-history) | Apply changes at each decision and retain enough information to explain an earlier outcome even after settings change again. |
+| [Explicit publication](architecture.md#agreed-explicit-publication) | The handler visibly stages publication and saves once. Shared mappings keep state, Outbox and EventLog atomic. Delivery can repeat. The Inbox and business constraints address different sources of duplicates. |
+| [One early draft PR per task](memory.md#agreed-git-and-pr-workflow) | The owner can inspect progress from the first commit. A draft grants no merge authority. Keep those PRs separate from the single course submission. |
+| [Factory Control Room](course.md#4-choose-a-reference-deliberately) | Adapt the MIT frontend and keep its notice. Build the C# controller independently so the work-capable factory avoids the noncommercial reference engine. |
+
+## Before any live product run
+
+- Keep the keyboard converter for the factory to implement. [KBD-01](KBD-01.md) fixes the behavior and UTF-8 CLI contract. The deliberately broken whole-line converter and the fix must face the same independent checker. The checker should reject `Руддщ Привет` for `Hello Ghbdtn` and accept `Hello Привет`.
+- Complete the [task card](../task-template.md) with the owner. Resolve the product repository, base commit, edit scope, permitted remote, limits, approval rules, protected checker and verification command. A trusted mock exercise is the first execution milestone.
+- Follow the [billing policy](memory.md#agreed-billing-policy). Only the included subscription allowance is available by default. Keep API authentication explicit. No paid runs, live product runs, pushes or submissions have been authorized by this handoff.
+- Use synthetic data on local Windows. Worktrees share Git metadata and same-user processes can access each other's files. Test the actual restrictions. Local Docker testing and the VPS rollout come later.
+- Keep operational logs and private cases outside Git. Save public-safe commands, candidate SHAs, checker and requirement versions, observed outcomes and limitations in the [proof pack](../proof-pack.md). Follow the [course requirements](course.md#5-what-counts-for-the-homework) for the assessment, video and single upstream PR.
+
+## Verified baseline
+
+At handoff, the two commands below passed on Node.js 24.14.0. The first ran ten tests. They exercise the teaching example and reviewer only. The [course walkthrough](course.md) records the original demo outcomes. The [README](../README.md#try-the-first-experiment) includes the reproduction command.
+
+```sh
+node --test .example/factory.test.mjs review/review.test.mjs
+node .example/target/public.test.mjs
+```

@@ -80,4 +80,6 @@ Submit one PR from the fork's `homework` to `koldovsky/2026-fwdays-software-fact
 
 ## Study sources
 
+See [What survives an agent run?](run-history.md) for slide references, the two instructor implementations and a proposed recovery experiment.
+
 [Session 1 notes](https://koldovsky.github.io/2026-crash-course-software-factories/session1/notes.html) · [Session 2 notes](https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html) · [35 lab recordings and logs](https://koldovsky.github.io/2026-crash-course-software-factories/factory.html#menu) · [Architecture exercise](https://koldovsky.github.io/2026-crash-course-software-factories/architecture.html)

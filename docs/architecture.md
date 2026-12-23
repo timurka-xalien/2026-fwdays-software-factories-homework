@@ -1,0 +1,222 @@
+# Backend architecture
+
+## Agreed design
+
+The controller is a **modular monolith**. Its modules run together in one ASP.NET Core application. This keeps local debugging simple and lets us change module boundaries without coordinating deployments. Restarting the controller affects all modules, so a pending human decision must survive a restart.
+
+The controller launches coding agent CLIs directly. A task may outlive many attempts. PostgreSQL holds its checkpoint and decision history. See [run history](run-history.md) for the evidence we need after the CLI exits.
+
+| Design approach | How we use it |
+| --- | --- |
+| Vertical Slice Architecture | Organize code around actions such as answering a pending question. Keep the code that changes together easy to find. |
+| Clean Architecture | Keep workflow rules independent of the dashboard, database and provider CLIs. We should be able to test a decision rule without starting any of them. |
+| Domain-driven design | Model concepts with meaningful rules, such as a task, an attempt and a pending decision. Keep simple queries straightforward. |
+| Architecture tests | Check the allowed dependencies between modules as part of the test suite. |
+
+## Agreed project structure
+
+Give each controller module one .NET class library named `Factory.Module.<Name>`, for example `Factory.Module.Execution`. Organize features as vertical slices inside that library. The API host and shared infrastructure library sit outside the module naming convention.
+
+Project references control which libraries a module can use. Keep implementation details `internal` and expose only the operations other modules need. Architecture tests can catch an unwanted reference even when the solution still compiles. All controller modules still run in a single process.
+
+### Shared infrastructure
+
+Use one `Factory.Infrastructure` class library for shared technical components. The four controller modules can reference it. Infrastructure has no references to business modules and contains no business rules. Domain entities stay independent of infrastructure.
+
+One shared library keeps the initial reference graph small. Split it only when a consumer needs a narrower dependency. Keeping each business contract in its owner's assembly avoids a second project per module. The cost is that every public type becomes reachable, which is why we test visibility.
+
+| Responsibility | Owner |
+| --- | --- |
+| Event envelope, messaging interfaces, envelope factory and explicit event writer | `Factory.Infrastructure` |
+| Inbox processing, Outbox dispatch and EventLog persistence | `Factory.Infrastructure` |
+| Shared EF Core mappings, `InfrastructureDbContext` and infrastructure migrations | `Factory.Infrastructure` |
+| Public business event contracts and the decision to publish each event | The module that publishes the event |
+| Wiring modules and handlers together | `Factory.Api` |
+
+For example, Execution defines `AttemptCompleted`. Its feature handler passes that event to the shared writer. The writer prepares the Outbox and EventLog entries using the common envelope. It can do this without a reference to Execution. Architecture tests should fail if Infrastructure starts referencing a business module.
+
+### Agreed contract ownership
+
+Each module owns its public interfaces, request and response types, and published event types in a `Contracts/` folder inside its existing class library. Keep the module's public surface limited to these contracts and its registration entry points. Keep handlers, domain entities, persistence and other implementation details internal. The API host registers the modules and connects handlers to the dispatcher.
+
+Workflow can reference Projects, Execution and Verification to use their contracts. For example, Execution defines both the interface for requesting an attempt and the `AttemptCompleted` event. Workflow calls that interface and handles that event. Execution publishes the event through the dispatcher without referencing Workflow. Both interactions need just one project reference, from Workflow to Execution.
+
+Architecture tests should flag an Execution dependency on Workflow, public implementation types, access to another module's domain entities or database context, and domain code that depends on infrastructure. A useful negative test is to make an Execution handler public and confirm that the boundary test fails even though the solution still compiles.
+
+## Agreed module boundaries
+
+### Factory.Module.Projects
+
+Projects owns project registration, updates, archival and project-level settings for repositories, agents, execution and verification. A project can exist before its first task and retain its settings across many tasks.
+
+Projects stores the configured policies. Workflow, Execution and Verification apply them within their own responsibilities. For example, Projects stores the quota policy, Execution reports quota exhaustion and Workflow applies the policy to the task. The default `AskHuman` policy pauses the task for an owner's decision.
+
+Use current project settings at each decision, including retries and resuming a paused task. Projects creates an immutable version whenever configuration changes. Each version contains effective settings, including resolved defaults, and excludes secrets.
+
+Record the version used at task start, on every execution attempt and on every workflow decision. The version identifier must come from the same read as the settings used. Looking up the current version again when saving the outcome could attribute a decision to a later edit. Historical versions support [reconstruction](run-history.md#configuration-history) and never grant permission to run.
+
+For example, suppose a task starts under v1 with a limit of five attempts. After three attempts, the owner lowers the limit to two in v2. Workflow blocks a fourth attempt and records v2 on that decision. Restoring the limit to five creates v3. The actual limit remains open.
+
+### Factory.Module.Workflow
+
+Workflow owns the task lifecycle, orchestration and human decisions. It decides when a task can start, pause, resume or be cancelled. An agent can request input. Workflow records the pending question and decides whether an answer permits the task to continue.
+
+Keep the following rules together so every path through the controller enforces them.
+
+- A task waiting for human input requires a valid answer before it can resume.
+- A pending decision can be resolved only once. Receiving the same answer twice cannot schedule two continuations.
+- A cancelled task cannot resume, even if an answer arrives later.
+
+These rules hold across execution attempts and controller restarts.
+
+### Factory.Module.Execution
+
+Execution is a class library inside the controller. It launches and monitors the selected CLI directly through a provider adapter. One task can span several attempts, each with its own logs and outcome.
+
+| Event | Workflow | Execution |
+| --- | --- | --- |
+| A task is ready | Decide whether to request an attempt | Launch the CLI, monitor its output files and record the outcome |
+| A subscription runs out | Apply the project's quota policy, such as `AskHuman` | Report quota exhaustion for the specific attempt |
+| The CLI crashes or times out | Decide whether to retry | Detect the failure and report what happened |
+| The owner cancels a task | Change task status and request cancellation | Stop the agent and its child processes and report the result |
+| The controller restarts | Decide what the task can do next | Determine which attempts were interrupted and whether any agent or child process can still write to the worktree |
+
+Only Workflow changes task status. For example, a late completion report after cancellation belongs in the attempt history. It cannot reopen the task.
+
+#### Direct CLI execution
+
+The initial process chain is `Factory.Api` → coding agent CLI. Execution and its adapters run inside the controller. Removing the intermediate executable avoids a second process protocol. The mock runner still supports deterministic tests without model calls.
+
+1. Execution records an attempt with the current configuration version and prepares a private directory outside the worktree. Retain the credential-free launch settings for investigation.
+2. The selected adapter builds the provider's command and directs its standard output and diagnostics to separate per-attempt files. A saved request describes the launch. The adapter translates it into inputs supported by that CLI.
+3. Execution reads new records incrementally. The adapter interprets provider output. Execution validates the outcome before recording it in PostgreSQL and staging its own events. A line written by a CLI cannot authorize a workflow transition.
+4. After an interruption, reconcile the process, files, checkpoint, Git state and remote effects before continuing. A new attempt uses fresh files and current settings. Preserve the previous attempt's artifacts.
+
+#### Local Windows restart behavior
+
+Agents may keep running while the controller is offline. Execution stores the PID, OS process creation time, executable path and any deadline with each attempt. The controller enforces deadlines while running and again at startup. Timeout enforcement can be late during downtime. The initial local version has no independent watchdog.
+
+On startup, reconcile unfinished attempts before scheduling replacements. Resume file monitoring for a verified live agent or request a stop if overdue. Leave unrelated processes untouched. If ownership is uncertain, Workflow pauses the task for human review. See the [local restart policy and proposed test](run-history.md#agreed-local-restart-policy).
+
+### Factory.Module.Verification
+
+Verification selects the applicable checks, evaluates build and test results against the requirements, preserves evidence and issues a verdict. Each report identifies the exact commit SHA, the requirements version and the check suite version. Workflow uses the verdict to decide what happens next.
+
+Run checks in a fresh worktree at the recorded SHA. Preserve evidence before removing the worktree. A new commit needs fresh verification. The checker can also recheck an existing commit without launching a coding agent.
+
+After an interruption, Workflow requests [verification of a recovered candidate](run-history.md#agreed-recovery-of-candidate-commits) before dispatching another coding agent. The execution outcome and the verdict on the commit are independent. An interrupted attempt can yield a passing commit.
+
+In the planned [KBD-01 experiment](KBD-01.md), the agent may finish successfully while the converter changes the prefix in `Hello Ghbdtn`. Execution reports a completed attempt. Verification rejects that commit because the required output is `Hello Привет`. Workflow decides whether to request a fix.
+
+The module boundary assigns responsibility for the verdict. Protecting private checks and evidence requires separate access controls. Whether Verification uses Execution to launch check processes remains open.
+
+## Agreed database boundaries
+
+Use one PostgreSQL database. Each business module owns its schema, internal EF Core `DbContext` and migrations. Other modules request data and changes through its public contracts. Keep shared messaging and history tables in a separate infrastructure schema.
+
+This keeps ownership visible in code and migrations while retaining a local transaction across schemas. It costs a migration set per module. PostgreSQL permissions still need separate configuration if an OS or database access boundary is required.
+
+The following names illustrate the agreed ownership. The physical names and table definitions remain open.
+
+| Schema | Context | Responsibility |
+| --- | --- | --- |
+| `projects` | `ProjectsDbContext` | Project settings and configuration versions |
+| `workflow` | `WorkflowDbContext` | Tasks, checkpoints and human decisions |
+| `execution` | `ExecutionDbContext` | Attempts and agent process state |
+| `verification` | `VerificationDbContext` | Checks, evidence references and verdicts |
+| `infrastructure` | `InfrastructureDbContext` | Owns migrations for Inbox, Outbox and EventLog |
+
+### Shared mappings and migration ownership
+
+Each module context reuses the EF Core mappings for the same three infrastructure tables. Bind these mappings explicitly to the infrastructure schema and apply `ExcludeFromMigrations()` in the business contexts. Only `InfrastructureDbContext` creates or changes these tables through migrations. Each module continues to own the migrations for its business tables.
+
+For an attempt completion, `ExecutionDbContext` tracks the attempt update, the Outbox message and the EventLog entry. Save all three together with one `SaveChangesAsync()` call. This operation needs only the Execution context. The background dispatcher delivers the event after commit.
+
+**Proposed migration test.** Inspect the generated migrations and apply them to an empty PostgreSQL database. Check that only the infrastructure migrations create the shared tables and that every module targets the same tables.
+
+**Proposed rollback test.** Force the EventLog insert to fail while saving a completion. Read the database through a fresh context. The attempt should retain its prior state, with no pending completion message or history entry. Retry successfully and verify that the outcome and both records appear together.
+
+## Agreed module communication
+
+Use direct calls through public module contracts when the caller needs an immediate answer. Use durable events to report asynchronous outcomes. A direct call that registers work returns once the request is accepted or rejected. The caller does not wait for an agent or checker to finish.
+
+| Interaction | Mechanism | What the recipient learns |
+| --- | --- | --- |
+| Workflow asks Projects for settings | Direct call | Workflow receives the effective settings and their version together |
+| Workflow requests an attempt or verification | Direct call | Workflow learns whether the request was accepted |
+| Execution reports completion or quota exhaustion | Durable event | Workflow learns the outcome of a specific attempt |
+| Verification reports a verdict | Durable event | Workflow learns which candidate was checked and what the evidence showed |
+
+An accepted request and a completed attempt are different facts. A controller restart between them must leave enough information to recover pending work. SignalR can inform the dashboard about changes. Workflow must still progress when the dashboard is disconnected.
+
+### Agreed explicit publication
+
+Feature handlers explicitly select integration events, call the event writer and save changes. Domain entities enforce business rules and update their own state. Keep publication out of EF Core interceptors and `SaveChanges` overrides. There is no automatic collection of domain events.
+
+The following sketch shows a successful attempt completion in a feature handler. The method names and contract fields are illustrative.
+
+```csharp
+attempt.Complete(result);
+
+var completed = new AttemptCompleted(attempt.TaskId, attempt.Id, candidateSha);
+eventWriter.StageForPublication(db, completed, eventContext);
+
+await db.SaveChangesAsync(cancellationToken);
+```
+
+The handler chooses the public event and its payload. The writer uses the envelope factory to prepare the standard metadata once and adds a pending Outbox message and an EventLog entry with the same message ID to the supplied context. The handler saves the attempt and both entries together. The controller's background service delivers committed messages later.
+
+**Proposed integration test.** Exercise the real completion handler. Check that the completed attempt has one matching Outbox message and one EventLog entry with the same message ID. Removing the staging call should make the test fail.
+
+### Agreed delivery mechanism
+
+Use a transactional outbox in PostgreSQL. Each publishing module saves its state change, the pending Outbox message and an append-only `EventLog` entry in the same transaction. For example, Execution commits an attempt outcome with its completion message and history entry. If the transaction rolls back, none of the three is visible.
+
+The [standard event envelope](run-history.md#standard-event-envelope) connects the historical event and its deliveries by `MessageId`. The Outbox tracks pending delivery, the Inbox tracks processing by each handler and the event log preserves the timeline. Current state stays in relational tables.
+
+An ASP.NET Core `BackgroundService` in the controller polls the outbox and dispatches committed events to handlers in the same process. Pending events survive controller restarts. The initial deployment needs no external message broker.
+
+Delivery is at least once. If a handler commits its work and the controller crashes before recording successful delivery, the handler can receive the event again.
+
+### Agreed duplicate handling and event context
+
+Use a transactional Inbox with a unique key on `(MessageId, HandlerId)`. Each handler claims the message by inserting its receipt under that constraint. A committed receipt for this handler means it can skip the repeat delivery. Another handler can still process the same message. Commit the receipt, the handler's database changes and any new outbox events together. On failure, roll them back together so a retry can succeed.
+
+Enforce business rules independently. Two different message IDs can describe the same attempt completion. Allow only one automatic verification request for that completion. A deliberate recheck of the same commit is a separate request. Actions outside PostgreSQL, such as launching an agent or creating a PR, still require recovery checks.
+
+Include `TaskId` and `AttemptId` as queryable event metadata and carry them through to Inbox processing. Task events carry the task ID even before the first attempt. Attempt events carry both IDs. A project-wide event can have neither. These identifiers group related events for investigation. Many different events can belong to one attempt, so the Inbox key stays independent of both IDs.
+
+### Proposed recovery tests
+
+Use a mock attempt that produces a candidate eligible for verification.
+
+1. Stop the controller after the transaction commits but before delivery. Restart it and check that Workflow requests verification for the recorded commit without rerunning the coding agent.
+2. Stop the controller after the verification request is accepted but before delivery is acknowledged. Restart it and check that redelivery leaves exactly one verification request for that completion.
+3. Deliver the same message concurrently to one handler and once to a second handler. Check that each handler commits once and both receipts trace back to the same task and attempt.
+4. Publish a second message ID for the same completion. Check that the business rule still prevents a second automatic verification request.
+5. Fail a handler after inserting its receipt but before committing. Check that a retry can complete the work.
+
+## Agreed stack
+
+| Responsibility | Technology |
+| --- | --- |
+| Controller | C# and .NET 10 LTS with ASP.NET Core |
+| Durable state | PostgreSQL, EF Core 10 and the Npgsql provider |
+| Live dashboard updates | SignalR |
+| Structured application logs | Serilog |
+| Traces and metrics | OpenTelemetry |
+| Automated tests | xUnit |
+
+## Worked example — answering a quota question
+
+Under the agreed `AskHuman` policy, exhausting a subscription pauses the task. Suppose the owner selects another authorized subscription and the dashboard sends the answer twice. Only one continuation should be scheduled.
+
+One possible implementation uses a single database transaction in Workflow. Check that the task is still waiting for this decision, close the pending decision and record work to resume only if the close succeeded. A duplicate answer finds the decision already closed. After commit, notify the dashboard through SignalR. If the notification is lost, the dashboard can reload the saved state.
+
+Three different checks would teach us different things.
+
+- A unit test checks that an unauthorized provider cannot be selected.
+- A PostgreSQL integration test submits the same answer concurrently and checks that exactly one continuation was recorded. Starting an agent reliably after a crash is a separate recovery problem.
+- An architecture test checks that the decision rules have no direct dependency on a provider CLI adapter.
+
+The quota-answer transaction and its tests are proposals. The four business module boundaries are agreed. The architecture test library and the mechanism for launching verification processes remain open. No tests described here have run yet.
