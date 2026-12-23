@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** See the [implementation handoff](handoff.md) for the first build, decision rationale, proposed roadmap and verified baseline. The next session starts implementation on `homework`.
+**Resume here.** Step 1 is complete on `homework`. See the [implementation handoff](handoff.md) for the verified build, the next lesson and the proposed roadmap.
 
 ## Agreed with the owner
 
@@ -15,6 +15,8 @@
 - Start with a very small, controlled reference project, then use the factory to implement a small pet project.
 
 ## Agreed backend architecture
+
+Use the latest installed stable .NET 10.0 SDK. The repository [global.json](../global.json) allows newer 10.0 feature bands and patches while excluding previews. Each project targets `net10.0`.
 
 Build a C# modular monolith on .NET 10 LTS and ASP.NET Core. Use vertical slices, Clean Architecture dependency rules and domain-driven design selectively. Check module dependencies with architecture tests.
 
@@ -145,15 +147,21 @@ Proposed first mock test — exhaust the quota, restart the controller and verif
 - The agreed KBD-01 control defect is whole-line conversion. The independent checker must reject `Руддщ Привет` for input `Hello Ghbdtn` because the prefix changed. The required result is `Hello Привет`. This is a planned experiment.
 - Later pet project ideas include a desktop tool for correcting text already typed and an Instagram profile tool that takes a profile URL and retrieves profile information and the ten most recent posts with text and images.
 
-## Current checkpoint · preparation
+## Preparation
 
 Created `homework` from `main` at `6dbfbfc`. Moved CSV-01, its tests, package and guide under `.example/`. Kept the assignment, templates, rubric, PR workflow and reviewer where the course expects them. See the [walkthrough](course.md) for theory, sources and the [README](../README.md) for reproduction commands.
 
 Reviewed the assignment, both lecture notes, starter and assessment tooling, the lab's 35 result logs and sampled video frames, the public replays and the course dashboard references. Full lecture recordings were not present in the fork or supplied links. The starter tests passed and the demo reproduced both expected verdicts. No product implementation or homework evidence yet.
 
+## Current checkpoint · Step 1 complete
+
+[Factory.slnx](../Factory.slnx) contains the API, Infrastructure and four module projects under `src/`. Only the host has application code. Verified all six direct reference lists and a clean build with SDK 10.0.300, zero warnings and zero errors. The host answered `200 Healthy` on loopback. The course tests passed again. See the [build and failure exercise](../README.md#build-the-controller).
+
+Adding Execution → Workflow in a disposable copy failed restore with `MSB4006`. Removing the cycle restored the build. Accidental public implementations can still compile. No architecture tests or business behavior exist yet.
+
 ## Open decisions
 
-1. Select the SDK policy and test tooling as the first implementation steps need them. Keep the product change for the factory to perform.
+1. Select the architecture test tooling for the first module boundary check.
 2. What concrete restrictions should the local agent processes use, and which isolation tests must pass before VPS deployment?
 3. Which actions require human approval, and what limits apply to attempts, time and cost?
 4. Where should tasks and notifications live?
@@ -161,4 +169,4 @@ Reviewed the assignment, both lecture notes, starter and assessment tooling, the
 
 ## Next session
 
-Begin with [Step 1](handoff.md#first-implementation-session) when the owner starts the implementation session. Explain the solution and references, scaffold the .NET 10 projects and verify the build. The proposed mock scenario comes later. No backend code has been written.
+Start [Step 2](handoff.md#step-2--module-boundaries) by explaining which mistakes the build misses and discussing the test tooling. Keep KBD-01 for the factory to implement.

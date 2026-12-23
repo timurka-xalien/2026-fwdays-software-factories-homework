@@ -1,2 +1,25 @@
+# Course example
 runs/
 STOP
+
+# .NET and IDE output
+bin/
+obj/
+TestResults/
+.vs/
+.idea/
+*.user
+*.suo
+
+# Local settings, credentials and logs
+.env
+.env.*
+!.env.example
+appsettings.Development.json
+appsettings.Local.json
+secrets.json
+*.pfx
+*.p12
+*.key
+*.log
+logs/

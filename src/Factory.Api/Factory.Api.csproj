@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Factory.Infrastructure/Factory.Infrastructure.csproj" />
+    <ProjectReference Include="../Factory.Module.Projects/Factory.Module.Projects.csproj" />
+    <ProjectReference Include="../Factory.Module.Workflow/Factory.Module.Workflow.csproj" />
+    <ProjectReference Include="../Factory.Module.Execution/Factory.Module.Execution.csproj" />
+    <ProjectReference Include="../Factory.Module.Verification/Factory.Module.Verification.csproj" />
+  </ItemGroup>
+</Project>

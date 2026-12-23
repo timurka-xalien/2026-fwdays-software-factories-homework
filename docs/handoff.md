@@ -1,6 +1,6 @@
 # Implementation handoff
 
-**Resume at Step 1, solution setup.** The owner is learning how to build a production-quality AI software factory for the Fwdays homework and later for personal and professional work. The design is recorded. No .NET solution, dashboard adaptation, product implementation, live agent run or homework proof exists yet.
+**Resume at [Step 2](#step-2--module-boundaries).** The .NET 10 solution builds and the API host responds. The libraries have project references only. No dashboard adaptation, product implementation, live agent run or homework proof exists yet.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 
@@ -10,31 +10,22 @@ Read [AGENTS.md](../AGENTS.md) and [project memory](memory.md) first. Explain th
 
 At the end of each step, update the checkpoint in memory with what actually ran, the result, any remaining risk and the next step. Keep this handoff aligned with that checkpoint. Examples, proposed tests and the sequence below are planning aids.
 
-## First implementation session
+## Step 1 · solution setup complete
 
-When the owner asks to start implementation, begin with a small buildable solution. Explain the direction of references before wiring them. The six production projects and their responsibilities are agreed. The paths, solution format and test project grouping below are proposed.
+The owner chose the latest installed stable 10.0 SDK. [global.json](../global.json) uses 10.0.100 as the floor with `latestFeature` and excludes previews. Each project targets `net10.0`. Run commands from the Git root so the CLI finds the SDK policy.
 
-```text
-Factory.slnx
-src/
-  Factory.Api/
-  Factory.Infrastructure/
-  Factory.Module.Projects/
-  Factory.Module.Workflow/
-  Factory.Module.Execution/
-  Factory.Module.Verification/
-tests/
-  Factory.ArchitectureTests/
-  Factory.UnitTests/
-  Factory.IntegrationTests/
-```
+Verified on Windows on `homework`. See the [README](../README.md#build-the-controller) for reproduction commands and the reference graph.
 
-1. Check `git status -sb`, `dotnet --version` and `dotnet --list-sdks`. At handoff the local default was SDK 11.0.101 and SDK 10.0.300 was installed. Target `net10.0` deliberately. A repository `global.json` for SDK 10 is an option to discuss. No SDK pin or package versions have been chosen.
-2. Start with the host and module libraries. Add tests as each check becomes useful. The host wires dependencies. Modules can use Infrastructure. Infrastructure never references business modules. Workflow can consume the other three modules' public contracts. Execution owns its completion event, so it has no dependency on Workflow. See [contract ownership](architecture.md#agreed-contract-ownership).
-3. Keep generated build outputs, local settings, logs and credentials out of Git. The starter ignore rules cover only the teaching fixture. Review the intended files before committing.
-4. Demonstrate a clean build and inspect the project reference graph. If using the proposed layout, run `dotnet build Factory.slnx` and `dotnet sln Factory.slnx list`. Record the actual commands and results. The first build needs no running PostgreSQL instance, Docker, provider login or agent process.
+- `dotnet --list-sdks` showed both 10.0.300 and 11.0.101. With the policy in place, `dotnet --version` changed from 11.0.101 to 10.0.300.
+- `dotnet sln Factory.slnx list` listed six projects. `dotnet reference list --project` on each confirmed the [agreed direction](architecture.md#agreed-contract-ownership).
+- `dotnet build Factory.slnx` succeeded from clean sources with zero warnings and errors. The built API returned HTTP 200 and `Healthy` at `/health` on loopback. The process was stopped.
+- In a temporary copy, adding Execution → Workflow closed a cycle and failed restore with `MSB4006`. Removing the extra reference restored the clean build. The course baseline below also passed again.
 
-The next proposed lesson is an architecture test. Deliberately expose an internal handler, show the test fail, restore the visibility and show it pass. ArchUnitNET versus NetArchTest remains open.
+## Step 2 · module boundaries
+
+Explain why the compiler accepts a public handler even though it violates our contract rule. Discuss test tooling with the owner before adding packages. xUnit is agreed. ArchUnitNET versus NetArchTest remains open.
+
+Proposed first exercise — add `tests/Factory.ArchitectureTests` and a small Execution type to exercise the rule. Make the type public outside Contracts and the registration entry point, show that the build passes but the test fails, then restore internal visibility and rerun. Ensure the test actually examines Execution. Add unit and integration test projects when needed.
 
 ## Proposed sequence after setup
 
