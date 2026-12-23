@@ -1,6 +1,8 @@
 # Run from the repository root after dotnet build.
 # Use the installed PostgreSQL binaries with a private, disposable data directory.
 #Requires -Version 7.4
+param([switch] $IncludeMessaging)
+
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
@@ -50,6 +52,16 @@ ORDER BY 1;
         }
     }
     $tables
+    if ($IncludeMessaging) {
+        $previousPort = $env:FACTORY_TEST_PORT
+        try {
+            $env:FACTORY_TEST_PORT = $port
+            dotnet test Factory.slnx --no-build --logger "console;verbosity=normal"
+        }
+        finally {
+            $env:FACTORY_TEST_PORT = $previousPort
+        }
+    }
 }
 finally {
     $env:PGPASSWORD = $previousPassword

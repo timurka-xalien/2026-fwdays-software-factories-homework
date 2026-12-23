@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** Step 3 is implemented and tested on `homework` using provisional schema names. See the [implementation handoff](handoff.md) for the verified results and proposed roadmap.
+**Resume here.** Step 4 is implemented and tested on `homework` using provisional schema names. Next is Step 5, project registration and immutable configuration versions. See the [implementation handoff](handoff.md) for verified results and the proposed roadmap.
 
 ## Agreed with the owner
 
@@ -163,13 +163,21 @@ Adding Execution → Workflow in a disposable copy failed restore with `MSB4006`
 
 [Module visibility](../README.md#check-module-visibility) is checked with ArchUnitNET and xUnit. The build passed with zero warnings and errors. The test run went from four passes to one expected Execution failure when `StartAttemptHandler` was public, then back to four passes after restoring `internal`. This handler has no behavior. The other three modules have no implementation types yet. Project dependency checks and independent verification remain open.
 
-## Current checkpoint · Step 3 persistence
+## Step 3 · persistence
 
 The API registers five internal EF Core contexts. The [migration rehearsal](../README.md#check-migration-ownership) applied the four initial business migrations first to a disposable PostgreSQL 14 instance. Each created only its own migration history. Infrastructure then added its history and the only Inbox, Outbox and EventLog tables. The rehearsal stopped and removed the temporary instance. No persistent database was changed.
 
 The build passed with zero warnings and errors. All nine tests passed. Removing Execution's shared mappings in a control build failed only its ownership case, even though EF detected no pending migration. Restoring the mapping returned the suite to green. The API still returned HTTP 200 and `Healthy`. No event writer, delivery or recovery behavior has been tested.
 
 The [schema names](architecture.md#agreed-database-boundaries) in the working tree are proposed. Confirm them before adopting this layout in a persistent database.
+
+## Current checkpoint · Step 4 durable events
+
+The [writer](../src/Factory.Infrastructure/Messaging/EventWriter.cs) stages one envelope in the Outbox and EventLog in the caller's context. A PostgreSQL migration guards append-only history. With a configured connection, the API polls pending messages. Each handler claims and commits its own Inbox receipt with its effects. See [delivery behavior](architecture.md#step-4-delivery-behavior).
+
+The build passed with zero warnings and errors. The API returned HTTP 200 and `Healthy` without a database. The [full rehearsal](../README.md#check-event-delivery) passed all 17 tests, including six PostgreSQL scenarios. A failed publishing transaction left the original attempt unchanged. A lost acknowledgement left two committed receipts and one verification request after redelivery. Two concurrent Inbox writers and a new message ID for the same attempt still produced a single automatic request under the fixture's business rule. The temporary server stopped and no persistent database was changed.
+
+The tests use synthetic handlers and fresh service providers. Real business handlers, CLI launch recovery and a controller process restart remain untested. Polling every two seconds and retaining unroutable events are initial implementation choices. No limits on delivery retries have been agreed.
 
 ## Open decisions
 
@@ -179,4 +187,4 @@ The [schema names](architecture.md#agreed-database-boundaries) in the working tr
 
 ## Next session
 
-Resolve naming if still open, then start [Step 4](handoff.md#step-4--explicit-event-writing) with the explicit writer and a rollback experiment. Keep KBD-01 for the factory to implement.
+Start [Step 5](handoff.md#step-5--project-registration-and-configuration-history) with Projects. Keep KBD-01 for the factory to implement.

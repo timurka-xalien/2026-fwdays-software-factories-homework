@@ -1,6 +1,6 @@
 # Implementation handoff
 
-**Resume at [Step 3](#step-3--persistence)** for the pending naming decision, then [Step 4](#step-4--explicit-event-writing). The .NET 10 host, architecture rules and initial migrations are verified. No persistent database was provisioned. Event publication, dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
+**Resume at [Step 5](#step-5--project-registration-and-configuration-history)**. The .NET 10 host, architecture rules, migrations and messaging infrastructure are verified with test-only business handlers. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 
@@ -35,14 +35,22 @@ The build was clean, the host returned HTTP 200 and all nine tests passed. In a 
 
 ## Step 4 · explicit event writing
 
-Begin with [explicit publication](architecture.md#agreed-explicit-publication). Implement `StageForPublication` with one message identity and no implicit commit. Use a disposable PostgreSQL database for the [rollback test](architecture.md#shared-mappings-and-migration-ownership). No business tables exist yet. A test fixture can stand in for state until the real handler exists. Distinguish testing the writer from verifying that a real handler calls it. Test [redelivery](architecture.md#proposed-recovery-tests) separately from atomic publication.
+Implemented [explicit publication](architecture.md#agreed-explicit-publication), append-only history, a polling worker and [transactional delivery](architecture.md#step-4-delivery-behavior). The build was clean and the API returned HTTP 200 without a database. The [full rehearsal](../README.md#check-event-delivery) passed all 17 tests on a disposable PostgreSQL 14 instance. The ordinary offline run passed 11 and skipped six. The global EF tool still warns about its older patch version.
+
+The fixture forced rollback at publication, a failed handler transaction and a failed acknowledgement after handler commits. A fresh dispatcher retried without repeating the committed work. A PostgreSQL lock held two competing claims until both were waiting. A second message ID for the same attempt exercised a separate business constraint. Unknown versions remained pending while a supported event on the next page ran. The database rejected history edits, deletes and truncation.
+
+No production publisher or subscriber is wired yet. Verify the staging call in each real publishing feature. Repeat the [recovery tests](architecture.md#proposed-recovery-tests) with Workflow, a mock agent and an actual process restart when available.
+
+## Step 5 · project registration and configuration history
+
+Begin with [Projects](architecture.md#factorymoduleprojects). Agree on the minimal settings for the first scenario. Store effective values and immutable version IDs together. Keep credentials out of configuration history. Extend the expected table list in [the rehearsal](../tests/Test-Migrations.ps1) when adding business migrations. Demonstrate that a later edit preserves the earlier values. The [retry decision experiment](run-history.md#configuration-history) needs Workflow in a later step.
 
 ## Proposed sequence after setup
 
 | Step | Goal | Evidence to collect |
 | --- | --- | --- |
 | 3 | Module contexts and PostgreSQL migrations implemented | Verified a single set of shared tables on an empty database |
-| 4 | Add explicit event writing, Outbox, Inbox and EventLog | A failed write rolls back and redelivery has one business effect |
+| 4 | Explicit event writing, Outbox, Inbox and EventLog implemented | Verified rollback and redelivery with test handlers |
 | 5 | Register projects and version settings | A past retry decision resolves to the settings used at that time |
 | 6 | Implement Workflow and human decisions | A pending question survives restart and a duplicate answer resumes once |
 | 7 | Exercise Execution with a deterministic mock | Simulate quota exhaustion and recovery without a model call |

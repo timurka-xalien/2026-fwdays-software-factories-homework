@@ -1,3 +1,4 @@
+using Factory.Api;
 using Factory.Infrastructure.Persistence;
 using Factory.Module.Execution;
 using Factory.Module.Projects;
@@ -13,6 +14,8 @@ builder.Services.AddProjects(connectionString);
 builder.Services.AddExecution(connectionString);
 builder.Services.AddVerification(connectionString);
 builder.Services.AddWorkflow(connectionString);
+if (!string.IsNullOrWhiteSpace(connectionString))
+    builder.Services.AddHostedService<OutboxWorker>();
 
 var app = builder.Build();
 app.MapHealthChecks("/health");

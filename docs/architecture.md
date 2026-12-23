@@ -136,9 +136,9 @@ For an attempt completion, `ExecutionDbContext` tracks the attempt update, the O
 
 **Step 3 migration checks.** The [shared mapping](../src/Factory.Infrastructure/Persistence/SharedTables.cs) binds `inbox`, `outbox` and `event_log` to `infrastructure` in all five contexts. Each schema has its own `migration_history`. EF records the excluded tables in each module snapshot but omits their creation from the migration. The initial business migrations are intentionally empty. The [offline and PostgreSQL checks](../README.md#check-migration-ownership) cover both the mappings and the resulting tables.
 
-**Crash boundary.** If Execution committed the outcome first and stopped before queuing the message, Workflow could wait indefinitely for a completed attempt. Publishing first could instead trigger verification for an outcome that never committed. The shared mappings allow a single transaction. Step 4 must still implement staging, show rollback and prove safe redelivery. The initial schema alone cannot enforce publication or append-only access.
+**Crash boundary.** If Execution committed the outcome first and stopped before queuing the message, Workflow could wait indefinitely for a completed attempt. Publishing first could instead trigger verification for an outcome that never committed. The shared mappings allow a single transaction. The [Step 4 migration](../src/Factory.Infrastructure/Persistence/Migrations/20261223120249_ProtectEventLog.cs) rejects updates, deletes and truncation of history. A privileged database owner can still change this rule.
 
-**Proposed rollback test.** Force the EventLog insert to fail while saving a completion. Read the database through a fresh context. The attempt should retain its prior state, with no pending completion message or history entry. Retry successfully and verify that the outcome and both records appear together.
+**Rollback test.** A deferred EventLog constraint forces failure at commit. A fresh context reads the prior attempt state and finds no pending completion message or history entry. Retrying successfully saves all three. This uses a [test module](../tests/Factory.MessagingTests/TestModule.cs).
 
 ## Agreed module communication
 
@@ -162,8 +162,10 @@ The following sketch shows a successful attempt completion in a feature handler.
 ```csharp
 attempt.Complete(result);
 
-var completed = new AttemptCompleted(attempt.TaskId, attempt.Id, candidateSha);
-eventWriter.StageForPublication(db, completed, eventContext);
+var completed = new AttemptCompleted(candidateSha);
+var eventContext = new EventContext(projectId, correlationId, attempt.TaskId, attempt.Id,
+    commandId, configurationVersionId);
+EventWriter.StageForPublication(db, completed, eventContext);
 
 await db.SaveChangesAsync(cancellationToken);
 ```
@@ -189,6 +191,16 @@ Use a transactional Inbox with a unique key on `(MessageId, HandlerId)`. Each ha
 Enforce business rules independently. Two different message IDs can describe the same attempt completion. Allow only one automatic verification request for that completion. A deliberate recheck of the same commit is a separate request. Actions outside PostgreSQL, such as launching an agent or creating a PR, still require recovery checks.
 
 Include `TaskId` and `AttemptId` as queryable event metadata and carry them through to Inbox processing. Task events carry the task ID even before the first attempt. Attempt events carry both IDs. A project-wide event can have neither. These identifiers group related events for investigation. Many different events can belong to one attempt, so the Inbox key stays independent of both IDs.
+
+### Step 4 delivery behavior
+
+The [writer](../src/Factory.Infrastructure/Messaging/EventWriter.cs) uses a module-owned `IIntegrationEvent` contract with a stable source, type and version. It creates one envelope, serializes the payload once and stages both rows in the caller's context. A fresh staging call creates a new identity. Redelivery reads the existing Outbox row.
+
+The [dispatcher](../src/Factory.Infrastructure/Messaging/OutboxDispatcher.cs) scans committed pending events by occurrence time and ID in pages of 50. It matches all three contract fields. Each [subscription](../src/Factory.Infrastructure/Messaging/EventHandling.cs) has a stable handler ID and a fresh scope. It inserts the receipt with `ON CONFLICT DO NOTHING` before invoking the handler. Competing inserts for the same key wait for the first transaction. A rollback releases the claim. A commit suppresses the other invocation. The handler uses the supplied context for its writes and any follow-up events. The subscription saves and commits them with the receipt.
+
+The dispatcher marks a message delivered only after all registered handlers succeed or already have receipts. A failed handler leaves the message pending while other handlers can commit. A missing route also leaves it pending. The [worker](../src/Factory.Api/OutboxWorker.cs) retries after two seconds. There is no quarantine, backoff or strict ordering guarantee. Keep handler IDs stable across deployments. A renamed ID looks like a new subscriber to pending messages.
+
+The [rehearsal](../README.md#check-event-delivery) forces the database failures below and rebuilds the service provider between polls. It simulates a lost acknowledgement with a database constraint. Killing and restarting a live controller with a mock agent, and verifying real Workflow behavior, remain future tests. A committed database receipt cannot guarantee a single external CLI launch or remote PR creation.
 
 ### Proposed recovery tests
 

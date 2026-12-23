@@ -2,7 +2,7 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-**Step 3 · persistence.** The controller has a health check, module visibility tests and [PostgreSQL migrations](#check-migration-ownership). The first schema layout has been tested on a disposable instance. Event publication, workflow, agent execution and independent verification are still to come.
+**Step 4 · durable events.** The controller can stage events with a state change and retry delivery after interruption. [PostgreSQL tests](#check-event-delivery) exercise the infrastructure with test-only handlers. Project registration, Workflow, agent execution and independent verification are still to come.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
 - [Project memory](docs/memory.md) tracks agreed decisions, open questions and the next step.
@@ -28,7 +28,7 @@ In another PowerShell window, run `Invoke-RestMethod http://127.0.0.1:5080/healt
 
 ### Why the reference points one way
 
-The solution lists six production projects and one test project. Inspect the direct production references with PowerShell.
+The solution lists six production projects and two test projects. Inspect the direct production references with PowerShell.
 
 ```powershell
 Get-ChildItem src -Directory | ForEach-Object {
@@ -63,7 +63,7 @@ dotnet build Factory.slnx
 dotnet test Factory.slnx --no-build
 ```
 
-Expect nine passing cases. Four check module visibility and five check persistence. Each visibility test checks that it selected the module's internal context.
+Expect eleven passing cases offline. Four check module visibility, five check persistence and two check messaging. Each visibility test checks that it selected the module's internal context. Six [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
 
 To reproduce the control failure, change [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
 
@@ -85,6 +85,28 @@ The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected 
 On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final eight tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
 
 For future migrations use the owning project with `--startup-project src/Factory.Api`, `--context <Name>DbContext` and `--output-dir Persistence/Migrations`. Change the generated migration class to `internal` before rerunning the visibility checks.
+
+## Check event delivery
+
+Use the [migration rehearsal prerequisites](#check-migration-ownership). The switch runs the solution tests against a temporary PostgreSQL cluster. Each database scenario gets a clone of the migrated database.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeMessaging
+```
+
+Expect nine architecture and eight messaging tests to pass with no skips. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
+
+| Interruption or duplicate | Check after recovery |
+| --- | --- |
+| EventLog constraint fails at commit | The attempt remains incomplete and both event tables stay empty. A retry writes matching records. |
+| Handler fails to save a follow-up | That handler loses its receipt, effect and event together. The other handler's receipt survives. |
+| Both handlers commit but Outbox acknowledgement fails | A fresh dispatcher sees two receipts and leaves one verification request and one history entry. |
+| Two simultaneous deliveries, then a different message about the same attempt | Each handler runs once per message. The fixture's business constraint allows only one automatic request per attempt. |
+| Fifty events with an unknown version precede a supported event | The unsupported messages remain pending. The next page still runs. |
+| An update, deletion or truncation targets the EventLog | PostgreSQL rejects the statement. |
+
+With `ConnectionStrings__Factory` set, the API [worker](src/Factory.Api/OutboxWorker.cs) polls immediately and waits two seconds between scans. With no connection configured the health endpoint runs alone. No production business subscribers exist yet. See [delivery behavior](docs/architecture.md#step-4-delivery-behavior) for the limits of these checks.
 
 ## Try the first experiment
 
