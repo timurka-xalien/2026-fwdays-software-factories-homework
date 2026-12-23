@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** Step 4 is implemented and tested on `homework` using provisional schema names. Next is Step 5, project registration and immutable configuration versions. See the [implementation handoff](handoff.md) for verified results and the proposed roadmap.
+**Resume here.** Step 5 is implemented and tested on `homework`. The initial settings scope and physical schema names are provisional. Next is Step 6, Workflow and human decisions. See the [implementation handoff](handoff.md) for verified results and the proposed roadmap.
 
 ## Agreed with the owner
 
@@ -171,13 +171,21 @@ The build passed with zero warnings and errors. All nine tests passed. Removing 
 
 The [schema names](architecture.md#agreed-database-boundaries) in the working tree are proposed. Confirm them before adopting this layout in a persistent database.
 
-## Current checkpoint · Step 4 durable events
+## Step 4 · durable events
 
 The [writer](../src/Factory.Infrastructure/Messaging/EventWriter.cs) stages one envelope in the Outbox and EventLog in the caller's context. A PostgreSQL migration guards append-only history. With a configured connection, the API polls pending messages. Each handler claims and commits its own Inbox receipt with its effects. See [delivery behavior](architecture.md#step-4-delivery-behavior).
 
 The build passed with zero warnings and errors. The API returned HTTP 200 and `Healthy` without a database. The [full rehearsal](../README.md#check-event-delivery) passed all 17 tests, including six PostgreSQL scenarios. A failed publishing transaction left the original attempt unchanged. A lost acknowledgement left two committed receipts and one verification request after redelivery. Two concurrent Inbox writers and a new message ID for the same attempt still produced a single automatic request under the fixture's business rule. The temporary server stopped and no persistent database was changed.
 
 The tests use synthetic handlers and fresh service providers. Real business handlers, CLI launch recovery and a controller process restart remain untested. Polling every two seconds and retaining unroutable events are initial implementation choices. No limits on delivery retries have been agreed.
+
+## Current checkpoint · Step 5 project history
+
+The [Projects registry](architecture.md#step-5-registry) registers a project with v1, reads current or historical settings, rejects stale edits and supports archival. Step 5 uses an in-process contract. The proposed mock settings are an explicit attempt limit, billing mode and quota policy. The owner has agreed the defaults of subscription billing and `AskHuman`. Confirmation of the field selection is pending. The limits in the tests are synthetic. Repository, provider and verification settings are deferred.
+
+The solution built with zero warnings and errors. The API returned HTTP 200 and `Healthy`. Offline tests passed 12 and skipped 11. The [full PostgreSQL rehearsal](../README.md#check-project-history) passed all 23 tests. A fresh registry resolved v2 after the original settings were restored as v3. A failed v1 left no project, two competing edits produced one new version, and archival preserved history. PostgreSQL rejected direct updates, deletes and truncation of versions. The temporary server stopped and its files were removed. No persistent database was changed.
+
+The tests cover decision inputs. Workflow still needs to record the version used when making a decision, including a denial. No live execution or paid use was attempted.
 
 ## Open decisions
 
@@ -187,4 +195,4 @@ The tests use synthetic handlers and fresh service providers. Real business hand
 
 ## Next session
 
-Start [Step 5](handoff.md#step-5--project-registration-and-configuration-history) with Projects. Keep KBD-01 for the factory to implement.
+Confirm the provisional settings scope before relying on it in [Step 6](handoff.md#step-6--workflow-and-human-decisions). Keep KBD-01 for the factory to implement.

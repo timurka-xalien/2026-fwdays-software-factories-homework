@@ -59,6 +59,19 @@ Record the version used at task start, on every execution attempt and on every w
 
 For example, suppose a task starts under v1 with a limit of five attempts. After three attempts, the owner lowers the limit to two in v2. Workflow blocks a fourth attempt and records v2 on that decision. Restoring the limit to five creates v3. The actual limit remains open.
 
+#### Step 5 registry
+
+The [registry](../src/Factory.Module.Projects/Features/ProjectRegistry.cs) persists a project and its first version in one transaction. Each revision has a unique ID and a project-local sequence number. The highest revision is current. The database enforces uniqueness per project and [rejects updates, deletes and truncation](../src/Factory.Module.Projects/Persistence/Migrations/20261223122609_RegisterProjects.cs) of configuration history. A privileged database owner can still change this protection.
+
+The provisional mock configuration requires a positive attempt limit. Subscription billing and `AskHuman` are the agreed defaults. Each row stores the effective values in typed columns. Project names stay in the registry. Configuration has no free-text fields, credential fields or arbitrary provider options. Recording `Api` or `SwitchProvider` alone authorizes neither spending nor sharing project data with another provider.
+
+The [contract](../src/Factory.Module.Projects/Contracts/IProjectRegistry.cs) separates two reads.
+
+- `GetCurrentAsync(projectId)` reads settings and their version ID together for an active project. Workflow should keep that ID when recording the decision, even if an edit commits before it saves. A missing or archived project returns no current configuration.
+- `GetVersionAsync(projectId, versionId)` explains a past decision. It still works after archival. A later retry or resume must use a fresh current read.
+
+Edits replace the full settings and supply the version ID the editor saw. Edits and archival lock the project row, then check the current ID. A stale editor must reload. Repeating the current values creates no revision. Restoring earlier values after an intervening change creates a new revision. Archiving only removes access to current settings. Handling work already in progress belongs to Workflow and remains open.
+
 ### Factory.Module.Workflow
 
 Workflow owns the task lifecycle, orchestration and human decisions. It decides when a task can start, pause, resume or be cancelled. An agent can request input. Workflow records the pending question and decides whether an answer permits the task to continue.

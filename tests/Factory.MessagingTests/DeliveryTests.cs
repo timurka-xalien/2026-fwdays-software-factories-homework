@@ -1,4 +1,5 @@
 using Factory.Infrastructure.Messaging;
+using Factory.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;

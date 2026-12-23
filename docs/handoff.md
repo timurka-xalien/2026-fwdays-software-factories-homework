@@ -1,6 +1,6 @@
 # Implementation handoff
 
-**Resume at [Step 5](#step-5--project-registration-and-configuration-history)**. The .NET 10 host, architecture rules, migrations and messaging infrastructure are verified with test-only business handlers. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
+**Resume at [Step 6](#step-6--workflow-and-human-decisions)**. The .NET 10 host, architecture rules, migrations, messaging infrastructure and Projects registry are verified. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 
@@ -43,7 +43,15 @@ No production publisher or subscriber is wired yet. Verify the staging call in e
 
 ## Step 5 · project registration and configuration history
 
-Begin with [Projects](architecture.md#factorymoduleprojects). Agree on the minimal settings for the first scenario. Store effective values and immutable version IDs together. Keep credentials out of configuration history. Extend the expected table list in [the rehearsal](../tests/Test-Migrations.ps1) when adding business migrations. Demonstrate that a later edit preserves the earlier values. The [retry decision experiment](run-history.md#configuration-history) needs Workflow in a later step.
+Implemented the [Projects registry](architecture.md#step-5-registry) through the in-process `IProjectRegistry` contract. The proposed initial fields are an explicit attempt limit, billing mode and quota policy. The owner has agreed the defaults of subscription billing and `AskHuman`. Confirm the field selection before building on it. No actual attempt limit has been chosen. There are no registration HTTP routes or project event subscribers.
+
+The build was clean and the API returned HTTP 200 without a database. Offline tests passed 12 and skipped 11. The [full rehearsal](../README.md#check-project-history) with `-IncludeTests` verified ten tables on disposable PostgreSQL 14 and passed 23 tests with no skips. It verified restoration as a new version, rollback, stale edit protection, archival and append-only history. The global EF tool still warns about its older patch version.
+
+## Step 6 · Workflow and human decisions
+
+Proposed first slice — persist a task and one pending question. Reopen it after a controller restart. Submit the same valid answer concurrently and verify one continuation. Check that cancellation prevents resumption. See the [quota example](architecture.md#worked-example--answering-a-quota-question). Leave actual agent launches for the mock runner.
+
+For each new decision call `GetCurrentAsync` and save the returned version ID with the decision. Use `GetVersionAsync` only for reconstruction. The [retry experiment](run-history.md#configuration-history) still needs Workflow to prove that a denied retry cites v2 and starts no fourth attempt.
 
 ## Proposed sequence after setup
 
@@ -51,7 +59,7 @@ Begin with [Projects](architecture.md#factorymoduleprojects). Agree on the minim
 | --- | --- | --- |
 | 3 | Module contexts and PostgreSQL migrations implemented | Verified a single set of shared tables on an empty database |
 | 4 | Explicit event writing, Outbox, Inbox and EventLog implemented | Verified rollback and redelivery with test handlers |
-| 5 | Register projects and version settings | A past retry decision resolves to the settings used at that time |
+| 5 | Project registration and configuration versions implemented | A saved version ID recovered v2 after v3 restored v1 values |
 | 6 | Implement Workflow and human decisions | A pending question survives restart and a duplicate answer resumes once |
 | 7 | Exercise Execution with a deterministic mock | Simulate quota exhaustion and recovery without a model call |
 | 8 | Add worktrees and independent verification | A missing untracked file fails the clean build at the candidate SHA |

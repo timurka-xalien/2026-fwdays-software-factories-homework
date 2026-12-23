@@ -1,7 +1,7 @@
 # Run from the repository root after dotnet build.
 # Use the installed PostgreSQL binaries with a private, disposable data directory.
 #Requires -Version 7.4
-param([switch] $IncludeMessaging)
+param([Alias('IncludeMessaging')][switch] $IncludeTests)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -43,6 +43,9 @@ ORDER BY 1;
             --context "${module}DbContext" --no-build --connection $connection
 
         $expected += "$($module.ToLowerInvariant()).migration_history"
+        if ($module -eq 'Projects') {
+            $expected += 'projects.projects', 'projects.configuration_versions'
+        }
         if ($module -eq 'Infrastructure') {
             $expected += 'infrastructure.inbox', 'infrastructure.outbox', 'infrastructure.event_log'
         }
@@ -52,7 +55,7 @@ ORDER BY 1;
         }
     }
     $tables
-    if ($IncludeMessaging) {
+    if ($IncludeTests) {
         $previousPort = $env:FACTORY_TEST_PORT
         try {
             $env:FACTORY_TEST_PORT = $port
