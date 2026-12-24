@@ -2,6 +2,7 @@ using Factory.Infrastructure.Persistence;
 using Factory.Module.Execution.Contracts;
 using Factory.Module.Execution.Features;
 using Factory.Module.Execution.Features.StartAttempt;
+using Factory.Module.Execution.Features.Cli;
 using Factory.Module.Execution.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -13,6 +14,10 @@ public static class ExecutionModule
         => services.AddFactoryDbContext<ExecutionDbContext>(connectionString, ExecutionDbContext.Schema)
             .AddSingleton<IImplementationWorkspace, ImplementationWorkspace>()
             .AddSingleton<IAgentRunner, MockAgentRunner>()
+            .AddSingleton<IMockBillingProbe, MockBillingProbe>()
+            .AddSingleton<IClaudePreflight, ClaudePreflight>()
+            .AddScoped<CliRehearsal>()
+            .AddScoped<ICliRehearsal>(p => p.GetRequiredService<CliRehearsal>())
             .AddScoped<IAttemptRegistry, StartAttemptHandler>()
             .AddScoped<IMockAttemptProcessor, MockAttemptProcessor>();
 }

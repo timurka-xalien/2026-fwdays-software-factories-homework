@@ -184,6 +184,52 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.AuthorizationCheck", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_at")
+                        .HasDefaultValueSql("clock_timestamp()");
+
+                    b.Property<Guid?>("ConfigurationVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("configuration_version_id");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("result");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("stage");
+
+                    b.Property<string>("Subscription")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("subscription");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestId");
+
+                    b.ToTable("authorization_checks", "workflow");
+                });
+
             modelBuilder.Entity("Factory.Module.Workflow.Persistence.Continuation", b =>
                 {
                     b.Property<Guid>("RequestId")
@@ -275,7 +321,7 @@ namespace Factory.Module.Workflow.Persistence.Migrations
 
                     b.ToTable("human_decisions", "workflow", t =>
                         {
-                            t.HasCheckConstraint("known_answer", "answer IN ('Continue', 'Cancel', 'WaitForReset', 'SwitchProvider', 'Stop')");
+                            t.HasCheckConstraint("known_answer", "answer IN ('Continue', 'Cancel', 'WaitForReset', 'SwitchProvider', 'Stop', 'Recheck')");
                         });
                 });
 
@@ -289,10 +335,19 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("after_attempt");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("kind");
+
                     b.Property<string>("Prompt")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("prompt");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("sequence");
 
                     b.Property<Guid>("TaskId")
                         .HasColumnType("uuid")
@@ -300,7 +355,7 @@ namespace Factory.Module.Workflow.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TaskId", "AfterAttempt")
+                    b.HasIndex("TaskId", "Sequence")
                         .IsUnique();
 
                     b.ToTable("questions", "workflow");
@@ -334,6 +389,15 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("tasks", "workflow");
+                });
+
+            modelBuilder.Entity("Factory.Module.Workflow.Persistence.AuthorizationCheck", b =>
+                {
+                    b.HasOne("Factory.Module.Workflow.Persistence.Continuation", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Factory.Module.Workflow.Persistence.Continuation", b =>

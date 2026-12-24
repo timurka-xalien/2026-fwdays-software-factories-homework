@@ -16,9 +16,9 @@ internal sealed class TaskWorkflow(WorkflowDbContext db, IProjectRegistry projec
         var task = new WorkflowTask
         {
             ProjectId = projectId,
-            StartVersionId = current.VersionId,
-            Questions = { new Question { Prompt = "Continue this task?" } }
+            StartVersionId = current.VersionId
         };
+        task.Ask(QuestionKind.Start, "Continue this task?", 0);
         db.Tasks.Add(task);
         await SaveAsync(cancellationToken);
         return Checkpoint(task, false);
@@ -27,14 +27,14 @@ internal sealed class TaskWorkflow(WorkflowDbContext db, IProjectRegistry projec
     public async Task<TaskCheckpoint?> GetAsync(Guid taskId, CancellationToken cancellationToken = default)
     {
         var task = await db.Tasks.AsNoTracking()
-            .Include(t => t.Questions.OrderByDescending(q => q.AfterAttempt).Take(1)).ThenInclude(q => q.Decision)
+            .Include(t => t.Questions.OrderByDescending(q => q.Sequence).Take(1)).ThenInclude(q => q.Decision)
             .Include(t => t.Continuations.OrderByDescending(c => c.Number).Take(2))
             .AsSingleQuery().SingleOrDefaultAsync(t => t.Id == taskId, cancellationToken);
         if (task is null)
             return null;
 
         var canSwitch = false;
-        if (task.Status == WorkflowStatus.WaitingForHuman && task.LatestQuestion.AfterAttempt > 0)
+        if (task.Status == WorkflowStatus.WaitingForHuman && task.LatestQuestion.Kind == QuestionKind.Quota)
         {
             var current = await projects.GetCurrentAsync(task.ProjectId, cancellationToken);
             canSwitch = current != null && QuotaChoices.Alternative(task.LatestRequest!.Subscription, current.Settings) != null;
@@ -48,7 +48,7 @@ internal sealed class TaskWorkflow(WorkflowDbContext db, IProjectRegistry projec
         var decision = question.Decision;
         return new(task.Id, task.ProjectId, task.StartVersionId, task.StartedAt, question.Id, question.Prompt,
             decision is null ? null : new HumanDecision(decision.Answer, decision.ConfigurationVersionId, decision.AnsweredAt),
-            task.Status, question.AfterAttempt == 0 ? QuestionKind.Start : QuestionKind.Quota,
+            task.Status, task.LatestQuestion.Kind,
             task.Continuations.Where(c => c.AttemptId != null).MaxBy(c => c.Number)?.AttemptId, canSwitch,
             task.LatestRequest?.CandidateSha);
     }
@@ -71,25 +71,29 @@ internal sealed class TaskWorkflow(WorkflowDbContext db, IProjectRegistry projec
         if (current is null)
             return AnswerResult.ProjectInactive;
 
-        var initial = question.AfterAttempt == 0;
         switch (answer)
         {
-            case HumanAnswer.Continue when initial:
+            case HumanAnswer.Recheck when question.Kind is QuestionKind.Authorization or QuestionKind.Configuration:
+                // Restore the pending work. The next dispatch or launch must check it again.
+                task.Status = task.LatestRequest!.AttemptId == null ? WorkflowStatus.Ready : WorkflowStatus.AwaitingOutcome;
+                break;
+            case HumanAnswer.Continue when question.Kind == QuestionKind.Start:
                 task.Schedule(MockSubscription.Primary, questionId);
                 break;
-            case HumanAnswer.Cancel when initial:
+            case HumanAnswer.Cancel when question.Kind == QuestionKind.Start:
                 task.Status = WorkflowStatus.Cancelled;
                 break;
-            case HumanAnswer.SwitchProvider when !initial:
+            case HumanAnswer.SwitchProvider when question.Kind == QuestionKind.Quota:
                 var alternative = QuotaChoices.Alternative(task.LatestRequest!.Subscription, current.Settings);
                 if (alternative is null)
                     return AnswerResult.AnswerNotAllowed;
                 task.Schedule(alternative.Value, questionId);
                 break;
-            case HumanAnswer.WaitForReset when !initial:
+            case HumanAnswer.WaitForReset when question.Kind == QuestionKind.Quota:
                 task.Status = WorkflowStatus.WaitingForReset;
                 break;
-            case HumanAnswer.Stop when !initial:
+            case HumanAnswer.Stop when question.Kind is QuestionKind.Quota or QuestionKind.Recovery
+                or QuestionKind.Authorization or QuestionKind.Configuration:
                 task.Status = WorkflowStatus.Stopped;
                 break;
             default:

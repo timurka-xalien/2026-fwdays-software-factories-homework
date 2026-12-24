@@ -1,13 +1,13 @@
 # Project memory
 
-**Resume here.** Step 8 is implemented and tested on `homework`. Next is [Step 9](handoff.md#step-9--claude-code-cli), the first CLI adapter. Start offline. The mock settings scope and physical schema names remain provisional.
+**Resume here.** [Step 9](handoff.md#step-9--claude-code-cli) is in progress on `homework`. Step 9i checks a completed offline writer's commit independently. The owner controls account selection and subscription spending. The mock settings scope and physical schema names remain provisional.
 
 ## Agreed with the owner
 
 - Build a production-quality AI software factory for both professional and personal projects, starting with the Fwdays homework.
 - Use C# for the backend. Base the UI on [Factory Control Room](https://github.com/koldovsky/project-factory-dashboard), including its task workspace as a reference for human decisions. Preserve the MIT notice when reusing code.
 - Use dim autonomy so an agent can ask a question and a task can wait for its owner.
-- Discuss one decision at a time. Explain the options and trade-offs before asking the owner to choose. Record a choice only after confirmation.
+- Discuss one decision at a time. Include a concrete factory example in every question and explain the options and trade-offs before asking the owner to choose. Record a choice only after confirmation.
 - Build together in small steps. Discuss factory principles, patterns and operational decisions in detail. Skip general software development explanations. Keep durable project knowledge here.
 - Prefer explicit control flow. Make side effects visible at the call site and encapsulate repeated work in named methods.
 - Prefer the simplest design that meets a demonstrated need. Revisit additional mechanisms when a concrete problem justifies them.
@@ -52,23 +52,33 @@ Use one PostgreSQL database with a separate schema, internal EF Core `DbContext`
 
 ## Agreed controller deployment plan
 
+Support the factory on native Windows and Linux. The owner confirmed that Windows verification alone is sufficient when a change touches no OS-specific code. For OS-specific changes, implement and test both platforms in the same step, using Docker for Linux. Keep shared workflow decisions and evidence rules consistent. KBD-01 remains a Windows target.
+
 1. Run the controller and dashboard directly on the owner's Windows machine for easy startup and debugging. Connect to the existing PostgreSQL server. The first version must run without Docker.
 2. Once the local version works, package and test it using the existing local Docker installation.
 3. Once stable, deploy the containerized factory to the owner's existing Docker VPS alongside other applications.
 
-Keep deployment-specific paths and connection details out of the application logic and credentials out of Git. Database hosting for later stages remains open.
+Use the owner's existing PostgreSQL server for native and Docker deployments. Configure the controller through `ConnectionStrings__Factory`. The factory deployment includes no PostgreSQL container or database volume. Integration tests keep using isolated disposable clusters. Keep deployment-specific paths and connection details out of the application logic and credentials out of Git.
 
 ## Agreed local execution
 
+The owner chose `stream-json` with checkpoints after complete lines for the first offline Claude Code rehearsal.
+
+For Step 9b the owner chose one direct child of the recorded starting SHA on the assigned task branch, marked with the current attempt ID. This is a [controlled fixture rule](run-history.md#interrupted-candidate-evidence). An untrusted writer can forge the marker.
+
 Use [direct CLI execution](architecture.md#direct-cli-execution) with per-attempt files outside the implementation worktree. This replaces the earlier plan for a dedicated .NET worker and a custom startup protocol. Defer remote execution and a separate supervisor until a concrete need arises.
 
-Local Windows agents may continue during controller downtime. Accept delayed timeouts without a separate watchdog. Enforce deadlines while online and at startup. Verify PID, OS creation time and executable path before resuming monitoring or stopping an overdue agent. Check for surviving writers and reconcile external effects before retrying. Use `AskHuman` if ownership is uncertain. Revisit the [local restart policy](run-history.md#agreed-local-restart-policy) before unattended VPS deployment.
+Local Windows and Linux agents may continue during controller downtime. Accept delayed timeouts without a separate watchdog. Enforce deadlines while online and at startup. Verify PID, OS creation time and executable path before resuming monitoring or stopping an overdue agent. Check for surviving writers and reconcile external effects before retrying. Use `AskHuman` if ownership is uncertain. Revisit the [local restart policy](run-history.md#agreed-local-restart-policy) before unattended VPS deployment.
 
-After reconciliation, [verify a new eligible commit](run-history.md#agreed-recovery-of-candidate-commits) before launching another coding agent. Keep the attempt recorded as interrupted. A pass returns to the normal workflow, a failure or absent candidate triggers retry evaluation, and an inconclusive verdict requires human input.
+A verified tool can finish after the CLI exits, within the original attempt deadline. For example, a generator running at minute seven of a ten-minute attempt has three minutes left. Do not start a competing writer, capture a candidate or schedule a retry until the original writer is gone. Stop an overdue tool only after verifying ownership. Uncertain ownership requires human review.
+
+After reconciliation, [verify a new eligible commit](run-history.md#agreed-recovery-of-candidate-commits) before launching another coding agent. Preserve the attempt's original completed or interrupted outcome. A pass returns to the normal workflow, a failure or confirmed absence of a candidate triggers retry evaluation, and an inconclusive verdict requires human input.
+
+The owner chose to preserve edits and evaluate a retry even if the [writer reported success](run-history.md#completed-writer-evidence) but left no new commit. Never verify the unchanged starting SHA as the attempt's work. Uncertain attribution still requires review.
 
 ## Agreed isolation roadmap
 
-Start with logical isolation on native Windows for controlled, synthetic projects. Use separate workspaces, restricted tools and minimal agent environments. Processes running as the same user may still access the same files. Do not claim OS-enforced separation on this basis.
+Use logical isolation on native Windows and Linux for controlled, synthetic projects. Use separate workspaces, restricted tools and minimal agent environments. Processes running as the same user may still access the same files. Do not claim OS-enforced separation on this basis.
 
 Use separate, restricted Linux users as the primary VPS agent isolation approach for now. Revisit it if testing reveals gaps. The Docker rollout for the controller and dashboard still stands. How a containerized controller requests short-lived processes under host identities is an open deployment detail.
 
@@ -79,6 +89,10 @@ Before VPS deployment, test file and network restrictions under the actual ident
 - PostgreSQL holds structured workflow state, checkpoints, execution history, decisions, metrics and artifact references.
 - A protected filesystem outside worktrees holds detailed execution logs and artifacts. Preserve them independently of agent process lifetime for later investigation.
 - Git holds versioned project knowledge, source code, public tests and reviewed lessons. Keep private cases and raw traces out of Git.
+
+Use external named Docker volumes for workspaces, execution logs and verification evidence. Mount them at stable paths across deployments.
+
+Proposed Docker deployment test — replace the controller container during an attempt. Reattach the same storage at stable paths and reconnect to the same database. Confirm the attempt logs, parser checkpoint, uncommitted edits and prior verification evidence remain readable. Require review if process ownership cannot be established.
 
 See [run history](run-history.md) for course evidence and the proposed recovery test. Trace detail, retention, disk quotas and backups remain open.
 
@@ -99,7 +113,9 @@ The owner chose a factory-owned .NET build and exact output check for the Step 8
 - The draft can contain unverified work. Verify the exact candidate SHA independently. A new commit needs fresh evidence. Opening a draft grants no merge or release authority.
 - Keep routine project PRs separate from the [single upstream homework submission](../assignment.md). The instructor's repository is not a target for automatic task PRs.
 
-Proposed recovery test — interrupt the agent after the remote creates the draft but before the controller saves its number. On retry, find the existing PR by repository, head and base, then record its identity without creating a duplicate.
+The owner chose to verify an eligible local candidate when the remote task branch is unchanged, including a first push where the branch is still absent. Record publication as unconfirmed. Recovery must leave the remote untouched. An unreadable remote or unexpected change requires review.
+
+After an interruption, look up the existing draft by repository, head and base and check its SHA. Recovery never creates a replacement. The owner chose to verify an eligible B and record the draft as unconfirmed if the first query returns a valid empty list. Conflicting or unreadable records require human review.
 
 ## Agreed agent integration strategy
 
@@ -115,13 +131,15 @@ Custom agents built on model APIs and local model integrations are out of scope.
 
 ## Agreed billing policy
 
-- Both Codex CLI and Claude Code must support subscription and API-key authentication. The default is subscription mode, using only the allowance included with the selected plan.
-- Never fall back to API billing, paid overages, purchased credits or automatic purchases in subscription mode. This applies to retries and resumed runs too.
-- API mode is an explicit choice through the same CLI adapters. No API budget or paid run has been approved.
+- Both Codex CLI and Claude Code must support subscription and API-key authentication. The default is subscription mode.
+- The owner decides whether to enable credits, overages or auto-reload at the provider. Subscription runs may incur charges. Never block registration, launch, retry or resume because paid use is possible or these settings are unknown. Do not change the provider settings.
+- The owner chooses and manages the provider account. Do not store, compare or enforce user identities. A change of signed-in account alone never pauses work, including pending attempts, retries and resumes. The owner is responsible for data sharing and charges on that account.
+- Subscription authentication and API-key authentication are mutually exclusive for a provider slot. Configuring both is a configuration error. Never resolve it by credential precedence.
+- API mode is an explicit choice through the same CLI adapters. Providing the API key authorizes paid runs in that mode. Do not add a second spending approval. A key cannot silently change a subscription task to API billing.
 
-Proposed enforcement for the first integration — verify the effective login and provider billing safeguards before starting. If paid usage cannot be ruled out, save the task and pause. Test these cases with the mock runner. No billing controls have been implemented yet.
+The synthetic probe checks credentials at registration and launch. Unknown credential state still pauses the task. The implementation uses Recheck or Stop as the provisional recovery choices. Recheck never overrides a denial. No real credential was supplied for this rehearsal.
 
-Provider references for implementation — [Claude usage credits](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans) and [Codex credits](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business). Recheck current controls before a live run.
+Provider references for implementation — [Claude usage credits](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans) and [Codex credits](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business). Usage settings belong to the account owner.
 
 ## Agreed subscription quota policy
 
@@ -134,7 +152,7 @@ Configure quota handling per project. Save a checkpoint when the selected subscr
 | `SwitchProvider` | Resume from the checkpoint using another subscription allowed by the project. |
 | `Stop` | End execution and retain progress for inspection. |
 
-Every policy preserves subscription-only billing. A switch cannot grant new data-sharing permissions or authorize spending.
+Every policy preserves subscription authentication. A switch cannot grant new data-sharing permissions or select API-key authentication. The selected subscription's provider settings apply. The factory reacts to a quota refusal only if the provider reports one.
 
 Proposed first mock test — exhaust the quota, restart the controller and verify that the same decision is still pending. No new attempt starts before the answer. Deliver the same valid switch decision twice and verify a single continuation on the selected subscription.
 
@@ -203,13 +221,93 @@ Step 6 left continuation consumption and quota choices to Step 7. Archival polic
 
 The build had zero warnings and errors. The API returned HTTP 200 and `Healthy`. Offline tests passed 13 and skipped 27. The [full PostgreSQL rehearsal](../README.md#check-mock-execution) verified fifteen tables and passed all 40 tests. A populated Step 6 upgrade retained pending, ready and cancelled tasks. Restart recovered the same quota question and two switch answers created one secondary attempt. Losing the registration acknowledgement, retrying publication and competing processors preserved one outcome. After three failures under v1, a fourth request was denied under v2 and stayed blocked under v3. Revoking a switch before dispatch prevented the secondary attempt. The temporary server stopped and was removed. No persistent database, model or external agent was used.
 
-## Current checkpoint · Step 8 independent verification
+## Step 8 · independent verification
 
 [Candidate review](architecture.md#step-8-candidate-review) captures the full task commit in Workflow, verifies it in a new detached worktree and publishes a durable `CandidateChecked` event. Verification preserves the report, configuration, requirement and checker versions and [evidence digest](run-history.md#step-8-verification-evidence). Workflow checks that evidence before acting. The synthetic expected output is exactly `ready`.
 
 Verified a clean build with no warnings, HTTP 200 `Healthy`, 15 offline tests passed with 31 skipped, and all 46 tests passed with 16 tables in the [full rehearsal](../README.md#check-independent-verification). The untracked file hid a missing source locally. The first commit failed with CS2001 after reopening services. The repaired SHA passed even after the branch advanced. The next commit remained unverified. An extra newline failed, an unavailable commit and damaged evidence each paused for review, and a publication rollback retained the checkout. The disposable cluster and Git fixtures were removed.
 
-The harness supplies the trusted repository and drives capture and verification explicitly. No live agent, remote push or persistent database was used. Same-user worktrees do not enforce security boundaries. Review resolution, process recovery and live project authorization remain open.
+The harness supplies the trusted repository and drives capture and verification explicitly. No live agent, remote push or persistent database was used. Same-user worktrees do not enforce security boundaries. Step 9 extends process recovery. Review resolution and live project authorization remain open.
+
+## Step 9a · offline CLI recovery
+
+The [rehearsal](../README.md#check-cli-recovery) uses a local Windows executable, no model calls and no provider credentials. Execution commits the launch claim, then captures the OS identity and follows [complete output records](run-history.md#offline-cli-checkpoint). Only the test host deploys the fixture. The opt-in API startup scan recovers unfinished runs. A recovery question allows Stop only in this slice. No automatic retry follows an uncertain exit.
+
+Build succeeded with zero warnings and errors. The API returned HTTP 200 `Healthy`. Offline tests passed 15 and skipped 39. The disposable PostgreSQL rehearsal verified 17 tables and passed 54 tests with no skips. After controller death, the stand-in completed a line during downtime. The new host recovered the original PID, read three records in total, published one outcome and issued no verdict. Overdue matching execution stopped. Mismatched creation time or path and the simulated lost PID checkpoint left the process untouched. Missing exit status, a torn final record and a nonzero exit all paused the task. The disposable server stopped and the fixtures were removed.
+
+The initial Windows launch failed before writing output. Detached launch with the same child restriction succeeded. Cache the original identity only for the lifetime of the open handle because image lookup can fail after exit. Step 9b adds checks for recovered commits. Real descendants, remote effects, billing safeguards and bounded storage remain untested.
+
+## Step 9b · interrupted candidate recovery
+
+The [synthetic writing rehearsal](../README.md#check-interrupted-candidates) uses the test-only CLI to commit with an attempt trailer and exit before its final result. A nullable migration extends `execution.cli_runs`. Existing inspection runs retain their original behavior. Execution records the reconciliation result with the interruption. Workflow pins the recovered commit when it consumes the event. The opt-in worker verifies that SHA with the Step 8 checker. The original attempt remains interrupted even when its task becomes verified.
+
+The build passed with zero warnings and errors and the API returned HTTP 200 `Healthy`. Offline tests passed 15 and skipped 45. The full disposable PostgreSQL 14 rehearsal verified 17 tables and passed all 60 tests. Two controller restarts produced one passing report and no second coding attempt. Competing workers checked the broken SHA once despite a later fix. The new attempt limit blocked the retry. Uncommitted edits survived, a foreign marker and a marked grandchild each required review, and missing repository input paused verification. The temporary cluster stopped and was removed.
+
+The fixture is local, trusted and child-restricted. It cannot establish who authored a change on an untrusted machine or whether a real CLI left tools, pushes or a PR behind. No persistent database, live model, paid usage, push or KBD-01 implementation was involved.
+
+## Step 9c provider authorization
+
+The [offline rehearsal](../README.md#check-provider-authorization) uses a synthetic account probe, the pure runner and the CLI stand-in. The owner confirmed mutually exclusive credential methods and API-key spending approval. Workflow records [authorization decisions](run-history.md#provider-authorization-evidence) at registration and launch. Execution asks through its own gate contract. This initial version could pause for configuration or billing evidence. The provisional Recheck action keeps the original request and any reserved attempt. Stop prevents launch. Old answers cannot release a later pause.
+
+The build passed with zero warnings and errors. Health returned HTTP 200. Offline tests passed 15 and skipped 52. The full disposable PostgreSQL rehearsal verified 18 tables and passed 67 tests. Configuring both credentials paused the task in either mode. API-only login succeeded in API mode. The launch check caught an account change before the CLI created files. Repeated denials, stale answers, lost registration acknowledgement, retry, quota reset, switching, Stop and migration of existing questions were exercised. The temporary server stopped and was removed.
+
+Before the Step 9d policy change, the default mock assumed an included-only subscription. The tests supply different account observations. The probe never reads environment credentials or a real account. The stand-in records the chosen route and has no model integration. No real provider was called, no cost was incurred and no persistent database was changed.
+
+## Step 9d Claude Code preflight
+
+[Inspect the default Claude Code profile](../README.md#inspect-claude-code-login) on Windows or Linux. The explicit command bypasses web startup and has no model or database dependency. [Profile status](architecture.md#step-9d-claude-code-preflight) cannot establish the exact account or credentials of a future launch. The synthetic account probe remains separate.
+
+The owner superseded the Step 9c requirement to prove that subscription spending is disabled. Credentials remain mutually exclusive. Subscription authorization now records `Subscription` at registration and launch. The audit can still read earlier results. Enabling or hiding paid usage settings cannot prevent execution. If the provider continues on credits, the factory may receive no quota interruption.
+
+Verified on Windows with Claude Code 2.1.327. The profile diagnostic returned exit 0, adding a synthetic environment key produced a conflict and exit 1, and extra arguments returned exit 2. Build succeeded with zero warnings and errors. The API returned HTTP 200 Healthy. Offline tests passed 21 with 53 skipped. The disposable PostgreSQL rehearsal verified 18 tables and passed all 74 tests. A subscription reached the mock quota checkpoint without spending evidence. A second credential before CLI launch paused the same reservation until a successful recheck. The temporary server stopped. No live model call, provider settings change or persistent database was involved.
+
+## Step 9e owner-selected accounts
+
+[Reproduce the launch environment check](../README.md#check-launch-environment). The owner declined account verification. The provisional account ID, identity comparison and migration were removed. The synthetic CLI receives the current billing method and, on Windows, SystemRoot. It reports the method in the initial record. The factory still checks project mode and rejects conflicting credentials. Process ownership and Git recovery checks remain in place.
+
+The revised build passed with zero warnings and errors. The API returned HTTP 200 Healthy. Offline tests passed 23 and skipped 53. Disposable PostgreSQL verified 18 tables and passed all 76 tests. Both mock launch environments excluded account identity. The CLI test caught conflicting credentials and reported the subscription route on the corrected attempt. The temporary server stopped. No live model, real credentials or persistent database was used.
+
+## Step 9f surviving tools
+
+The [Windows rehearsal](../README.md#check-a-surviving-tool) delegates one fixed local writer. [Execution](architecture.md#step-9f-surviving-tools) checkpoints its PID and creation time, checks job membership and executable identity, and keeps the original deadline. The existing inspection and candidate modes still disallow child processes. If an observation is uncertain, the task waits for review. The user chose to let the tool finish within the remaining time.
+
+Verified a clean build with no warnings, HTTP 200 Healthy and 24 offline passes with 56 skips. All 80 tests passed on disposable PostgreSQL with 18 tables. The late commit passed independent verification after controller death, interrupted monitoring and two competing monitors. No second coding attempt ran. A confirmed overdue writer stopped before retry. A mismatched creation time left the writer untouched and paused the task. The isolated Windows job check also passed three repeated runs. The temporary server stopped.
+
+Early runs exposed a missing job name after handle closure and an exited CLI whose executable path was unavailable. A later combined assertion failed once during normal tool exit and passed in isolation. Recovery now confirms exit on the same handle when observations overlap shutdown. The final full suite passed. See the [recovery evidence](run-history.md#surviving-tool-evidence).
+
+This covers a trusted synthetic writer only. Same-user file access, unrelated processes, real CLI tools, live credentials and remote effects remain open. No real model or product code is required.
+
+### Linux and Windows support
+
+The [Linux rehearsal](../README.md#run-the-linux-rehearsal-in-docker) runs the full solution in an unprivileged Ubuntu container. Use the same evidence rules and original deadline on both platforms. [Linux recovery](architecture.md#linux-execution-and-recovery) checks the boot and PID namespace, native process start ticks, executable and session. A restarted Linux controller can observe exit without a status code. The read-only rehearsal then pauses with `ExitUnknown`. An interrupted candidate can still be checked independently after the session empties.
+
+Verified on Docker with .NET SDK 10.0.405 and PostgreSQL 16. The build had zero warnings and errors, the API returned HTTP 200 Healthy and all 80 tests passed with 18 tables. The late commit, ownership mismatch, deadline and controller restart checks passed. The native Windows rerun also had a clean build, HTTP 200 Healthy and all 80 passes with 18 tables on PostgreSQL 14. Both temporary servers stopped. Running both suites at once exhausted available memory. Sequential runs passed with the documented Docker limits. The Linux diagnostic was tested with synthetic inputs only. The test runs inside one container and does not establish recovery across container replacement.
+
+## Step 9g interrupted pushes
+
+The [local push rehearsal](../README.md#check-an-interrupted-push) records the remote baseline before launch. After interruption it compares the actual task branch with that baseline and the eligible candidate. The original attempt stays interrupted. [Publication evidence](run-history.md#interrupted-push-evidence) stays separate from the independent verdict. Only the test stand-in pushes. Recovery leaves the remote untouched. No live model, hosted repository or PR creation is involved.
+
+Both builds were clean and both APIs returned HTTP 200 Healthy. All 90 tests passed on native Windows with PostgreSQL 14 and in Linux Docker with PostgreSQL 16. The migration rehearsal verified 18 tables. Two monitors reconciled a push despite a stale tracking ref and produced one report. A missing first branch still allowed local verification. Deleting a previously present branch, advancing the remote independently, corrupting its config or using a wrong attempt marker paused the task.
+
+The first Linux run lost contact with Docker before completing. Restarting Docker and reducing concurrency with the [documented command](../README.md#run-the-linux-rehearsal-in-docker) produced a full pass. Both disposable servers stopped. Windows dotnet-ef 10.0.12 still warns about runtime 10.0.16. This trusted fixture observes the current branch tip and cannot determine who pushed or whether a previous update was rolled back.
+
+## Step 9h draft PR recovery
+
+The [rehearsal](../README.md#check-draft-pr-recovery) saves a draft in a task-specific response file outside the worktree, then interrupts the controller before it records the number. Execution looks up the draft after reconciling the pushed SHA. [Draft identity](run-history.md#draft-pr-evidence) survives across attempts. A repair updates the original PR and receives a new verdict. Recovery reads the service without changing it. The fixture assumes a trusted writer, a complete response and a fixed main base. No live agent, hosted PR or persistent database is involved.
+
+Windows passed all 98 tests. The first Linux run lost contact with Docker. Subsequent runs hit the shared 18-second test timeout while waiting for cold controller startup. The test now allows up to 60 seconds for the first checkpoint and checks the specific attempt. The actual attempt deadline is unchanged. All eight draft cases then passed on both platforms and the complete Linux rerun passed all 98 tests. Both builds were clean and both health checks returned HTTP 200 Healthy. The disposable PostgreSQL clusters stopped. Windows dotnet-ef 10.0.12 still warns about runtime 10.0.16.
+
+Two competing monitors recovered one verified draft. A valid empty first query left the draft unconfirmed while Git showed the candidate. Ambiguous and unreadable responses paused the task. The repair retained #73 across separate failing and passing verdicts.
+
+## Current checkpoint · Step 9i completed writers
+
+The [offline rehearsal](../README.md#check-a-completed-writer) separates a successful process exit from a verified task. Execution records an eligible SHA before event delivery. Both interrupted and completed writers reuse the same independent verification worker. The factory can reject one commit and accept the next while preserving both successful CLI outcomes. No schema change or live provider access is required.
+
+Windows build passed with zero warnings and errors. The API returned HTTP 200 Healthy. All 102 tests passed, including four new completed-writer cases. The disposable PostgreSQL rehearsal verified 18 tables and stopped cleanly. The existing dotnet-ef 10.0.12 warning about runtime 10.0.16 remains. Shared code only changed, so Windows verification was sufficient.
+
+The extra newline produced `OutputMismatch`. The repaired child commit passed after restart. Moving HEAD before delivery left the new tip unverified. A mismatched attempt marker paused the task. Uncommitted edits survived a retry denial under a lowered attempt limit.
+
+The repair is scripted by the test. The next agent still needs a useful description of the failure that keeps private evidence outside the prompt.
 
 ## Open decisions
 
@@ -219,4 +317,4 @@ The harness supplies the trusted repository and drives capture and verification 
 
 ## Next session
 
-Start [Step 9](handoff.md#step-9--claude-code-cli) with a controlled CLI stand-in. Keep KBD-01 for the factory to implement. Confirm the provisional settings and schema names before persistent use.
+Continue [Step 9](handoff.md#step-9--claude-code-cli) without model calls. Proposed Step 9j would give the next offline attempt limited feedback from the previous verdict. Live CLI execution remains disabled. Keep KBD-01 for the factory to implement. Confirm the provisional settings and schema names before persistent use.

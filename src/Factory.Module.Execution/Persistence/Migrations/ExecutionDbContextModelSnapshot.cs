@@ -235,6 +235,117 @@ namespace Factory.Module.Execution.Persistence.Migrations
 
                     b.ToTable("attempts", "execution");
                 });
+
+            modelBuilder.Entity("Factory.Module.Execution.Persistence.CliRun", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<long>("ByteOffset")
+                        .HasColumnType("bigint")
+                        .HasColumnName("byte_offset");
+
+                    b.Property<bool>("CaptureGap")
+                        .HasColumnType("boolean")
+                        .HasColumnName("capture_gap");
+
+                    b.Property<long?>("CreationFileTime")
+                        .HasColumnType("bigint")
+                        .HasColumnName("creation_file_time");
+
+                    b.Property<DateTimeOffset>("Deadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deadline");
+
+                    b.Property<string>("Draft")
+                        .HasColumnType("text")
+                        .HasColumnName("draft");
+
+                    b.Property<int?>("DraftNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("draft_number");
+
+                    b.Property<int?>("ExitCode")
+                        .HasColumnType("integer")
+                        .HasColumnName("exit_code");
+
+                    b.Property<string>("ImagePath")
+                        .HasColumnType("text")
+                        .HasColumnName("image_path");
+
+                    b.Property<int?>("Pid")
+                        .HasColumnType("integer")
+                        .HasColumnName("pid");
+
+                    b.Property<string>("Publication")
+                        .HasColumnType("text")
+                        .HasColumnName("publication");
+
+                    b.Property<int>("Records")
+                        .HasColumnType("integer")
+                        .HasColumnName("records");
+
+                    b.Property<string>("RecoveredSha")
+                        .HasColumnType("text")
+                        .HasColumnName("recovered_sha");
+
+                    b.Property<string>("Recovery")
+                        .HasColumnType("text")
+                        .HasColumnName("recovery");
+
+                    b.Property<string>("RemoteObservedSha")
+                        .HasColumnType("text")
+                        .HasColumnName("remote_observed_sha");
+
+                    b.Property<string>("RemoteStartingSha")
+                        .HasColumnType("text")
+                        .HasColumnName("remote_starting_sha");
+
+                    b.Property<string>("RepositoryRoot")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("repository_root");
+
+                    b.Property<bool>("SawSuccess")
+                        .HasColumnType("boolean")
+                        .HasColumnName("saw_success");
+
+                    b.Property<int?>("StartingDraftNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("starting_draft_number");
+
+                    b.Property<string>("StartingSha")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("starting_sha");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("state");
+
+                    b.Property<long?>("ToolCreationFileTime")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tool_creation_file_time");
+
+                    b.Property<int?>("ToolPid")
+                        .HasColumnType("integer")
+                        .HasColumnName("tool_pid");
+
+                    b.HasKey("AttemptId");
+
+                    b.ToTable("cli_runs", "execution");
+                });
+
+            modelBuilder.Entity("Factory.Module.Execution.Persistence.CliRun", b =>
+                {
+                    b.HasOne("Factory.Module.Execution.Persistence.Attempt", null)
+                        .WithOne()
+                        .HasForeignKey("Factory.Module.Execution.Persistence.CliRun", "AttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
 #pragma warning restore 612, 618
         }
     }

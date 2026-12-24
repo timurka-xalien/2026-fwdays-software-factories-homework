@@ -13,12 +13,14 @@ using Xunit;
 
 namespace Factory.WorkflowTests;
 
-public class MockExecutionTests : PostgresScenario
+public partial class MockExecutionTests : PostgresScenario
 {
-    private ServiceProvider OpenServices(IAgentRunner? runner = null)
+    private ServiceProvider OpenServices(IAgentRunner? runner = null, IMockBillingProbe? probe = null)
     {
         var services = new ServiceCollection().AddInfrastructure(ConnectionString)
             .AddProjects(ConnectionString).AddExecution(ConnectionString).AddWorkflow(ConnectionString);
+        if (probe != null)
+            services.AddSingleton(probe);
         if (runner != null)
             services.AddSingleton(runner);
         return services.BuildServiceProvider(validateScopes: true);
@@ -195,7 +197,7 @@ public class MockExecutionTests : PostgresScenario
 
     private sealed class FailingRunner : IAgentRunner
     {
-        public AttemptOutcome Run(RegisteredAttempt attempt) => AttemptOutcome.Failed;
+        public AttemptOutcome Run(RegisteredAttempt attempt, MockBillingRoute route) => AttemptOutcome.Failed;
     }
 
     [PostgresFact]
@@ -223,13 +225,16 @@ public class MockExecutionTests : PostgresScenario
     }
 
     [PostgresFact]
-    public async Task Api_billing_cannot_run_and_failed_publication_leaves_the_same_attempt_pending()
+    public async Task Api_mode_without_a_key_cannot_run_and_failed_publication_leaves_the_same_attempt_pending()
     {
         await using var provider = OpenServices();
         await using var scope = provider.CreateAsyncScope();
         var run = new Scenario(scope.ServiceProvider);
         var api = await run.StartAsync(new ProjectSettings(5, BillingMode.Api));
-        Assert.Equal(WorkflowStatus.Blocked, (await run.CycleAsync(api.TaskId)).Status);
+        var mismatch = await run.CycleAsync(api.TaskId);
+        Assert.Equal(WorkflowStatus.WaitingForHuman, mismatch.Status);
+        Assert.Equal(QuestionKind.Configuration, mismatch.Kind);
+        Assert.Null(mismatch.LastAttemptId);
         var task = await run.StartAsync(new ProjectSettings(5));
         await ExecuteAsync("ALTER TABLE infrastructure.event_log ADD CONSTRAINT force_failure CHECK (false)");
         await run.DispatchAsync();

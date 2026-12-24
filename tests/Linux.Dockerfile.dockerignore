@@ -1,0 +1,10 @@
+**
+!global.json
+!Factory.slnx
+!src/**/*.cs
+!src/**/*.csproj
+!tests/**/*.cs
+!tests/**/*.csproj
+!tests/Test-Migrations.ps1
+**/bin
+**/obj

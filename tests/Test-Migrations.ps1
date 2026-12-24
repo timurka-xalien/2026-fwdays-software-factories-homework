@@ -1,7 +1,10 @@
 # Run from the repository root after dotnet build.
 # Use the installed PostgreSQL binaries with a private, disposable data directory.
 #Requires -Version 7.4
-param([Alias('IncludeMessaging')][switch] $IncludeTests)
+param(
+    [Alias('IncludeMessaging')][switch] $IncludeTests,
+    [string] $TestFilter
+)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -23,7 +26,9 @@ try {
     Set-Content -LiteralPath $passwordFile -Value $env:PGPASSWORD -Encoding ascii
     initdb -D $data -U factory_check --auth=scram-sha-256 --pwfile=$passwordFile --encoding=UTF8 --locale=C
     Remove-Item -LiteralPath $passwordFile
-    pg_ctl -D $data -l "$cluster/server.log" -o "-h 127.0.0.1 -p $port" -w start
+    $options = "-h 127.0.0.1 -p $port"
+    if ($IsLinux) { $options += " -k '$cluster'" }
+    pg_ctl -D $data -l "$cluster/server.log" -o $options -w start
     $started = $true
     createdb -h 127.0.0.1 -p $port -U factory_check -w factory_check
     $connection = "Host=127.0.0.1;Port=$port;Database=factory_check;Username=factory_check"
@@ -47,10 +52,10 @@ ORDER BY 1;
             $expected += 'projects.projects', 'projects.configuration_versions'
         }
         if ($module -eq 'Execution') {
-            $expected += 'execution.attempts'
+            $expected += 'execution.attempts', 'execution.cli_runs'
         }
         if ($module -eq 'Workflow') {
-            $expected += 'workflow.tasks', 'workflow.questions', 'workflow.human_decisions', 'workflow.continuations'
+            $expected += 'workflow.tasks', 'workflow.questions', 'workflow.human_decisions', 'workflow.continuations', 'workflow.authorization_checks'
         }
         if ($module -eq 'Verification') {
             $expected += 'verification.reports'
@@ -64,11 +69,12 @@ ORDER BY 1;
         }
     }
     $tables
-    if ($IncludeTests) {
+    if ($IncludeTests -or $TestFilter) {
         $previousPort = $env:FACTORY_TEST_PORT
         try {
             $env:FACTORY_TEST_PORT = $port
-            dotnet test Factory.slnx --no-build --logger "console;verbosity=normal"
+            $options = if ($TestFilter) { @('--filter', $TestFilter) } else { @() }
+            dotnet test Factory.slnx --no-build --logger "console;verbosity=normal" @options
         }
         finally {
             $env:FACTORY_TEST_PORT = $previousPort

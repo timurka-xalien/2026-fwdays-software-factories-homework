@@ -8,6 +8,7 @@
     <Project Path="src/Factory.Module.Workflow/Factory.Module.Workflow.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Factory.ClaudeStandIn/Factory.ClaudeStandIn.csproj" />
     <Project Path="tests/Factory.ArchitectureTests/Factory.ArchitectureTests.csproj" />
     <Project Path="tests/Factory.MessagingTests/Factory.MessagingTests.csproj" />
     <Project Path="tests/Factory.ProjectsTests/Factory.ProjectsTests.csproj" />

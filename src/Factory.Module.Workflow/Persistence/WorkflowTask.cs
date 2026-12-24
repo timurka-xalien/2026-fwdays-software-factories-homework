@@ -13,8 +13,19 @@ internal sealed class WorkflowTask
     public List<Question> Questions { get; } = [];
     public List<Continuation> Continuations { get; } = [];
 
-    public Question LatestQuestion => Questions.MaxBy(q => q.AfterAttempt)!;
+    public Question LatestQuestion => Questions.MaxBy(q => q.Sequence)!;
     public Continuation? LatestRequest => Continuations.MaxBy(c => c.Number);
+
+    public void Ask(QuestionKind kind, string prompt, int afterAttempt, Guid? questionId = null)
+    {
+        Questions.Add(new Question
+        {
+            Id = questionId ?? Guid.CreateVersion7(),
+            Kind = kind, Prompt = prompt, AfterAttempt = afterAttempt,
+            Sequence = Questions.Count
+        });
+        Status = WorkflowStatus.WaitingForHuman;
+    }
 
     public void Schedule(MockSubscription subscription, Guid? questionId = null)
     {
@@ -32,6 +43,8 @@ internal sealed class Question
 {
     public Guid Id { get; init; } = Guid.CreateVersion7();
     public Guid TaskId { get; init; }
+    public required QuestionKind Kind { get; init; }
+    public int Sequence { get; init; }
     public int AfterAttempt { get; init; }
     public required string Prompt { get; init; }
     public Decision? Decision { get; set; }
@@ -45,8 +58,11 @@ internal sealed class Decision
     public DateTimeOffset AnsweredAt { get; private set; }
 }
 
-internal enum Reaction { AskHuman, WaitForReset, SwitchProvider, Stop, Retry, MockCompleted, ProjectInactive }
-internal enum Denial { AttemptLimit, UnsupportedBilling, SubscriptionRevoked, ProjectInactive }
+internal enum Reaction
+{
+    AskHuman, WaitForReset, SwitchProvider, Stop, Retry, MockCompleted, ProjectInactive,
+    ReviewInterruption, VerifyRecovered, ReviewCandidate
+}
 
 internal sealed class Continuation
 {
@@ -56,7 +72,7 @@ internal sealed class Continuation
     public required MockSubscription Subscription { get; init; }
     public Guid? AttemptId { get; set; }
     public Guid? DispatchVersionId { get; set; }
-    public Denial? DeniedBecause { get; set; }
+    public AuthorizationResult? DeniedBecause { get; set; }
     public Reaction? Reaction { get; set; }
     public Guid? ReactionVersionId { get; set; }
     public Guid? ResetVersionId { get; set; }

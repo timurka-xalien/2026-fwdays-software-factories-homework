@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Factory.Api;
+using Factory.Infrastructure.Local;
+using Factory.Module.Execution.Contracts;
 using Factory.Module.Projects.Contracts;
 using Factory.Module.Workflow.Contracts;
 using Factory.Tests;
@@ -27,6 +29,26 @@ public class ControllerRestartTests : PostgresScenario
         await using var app = BuildController(connection, quota);
         await app.StartAsync();
         await using var scope = app.Services.CreateAsyncScope();
+        var scenario = Environment.GetEnvironmentVariable("FACTORY_RESTART_SCENARIO");
+        if (scenario is "cli" or "candidate" or "tool" or "push" or "draft")
+        {
+            var repository = new LocalRepository(Environment.GetEnvironmentVariable("FACTORY_FIXTURE_ROOT")!);
+            var attemptId = Guid.Parse(Environment.GetEnvironmentVariable("FACTORY_FIXTURE_ATTEMPT")!);
+            var cli = scope.ServiceProvider.GetRequiredService<ICliRehearsal>();
+            var deadline = DateTimeOffset.UtcNow.AddMinutes(1);
+            if (scenario == "draft")
+                await cli.RunDraftAsync(attemptId, repository, deadline, default);
+            else if (scenario == "push")
+                await cli.RunPushAsync(attemptId, repository, deadline, default);
+            else if (scenario == "tool")
+                await cli.RunToolAsync(attemptId, repository, deadline, default);
+            else if (scenario == "candidate")
+                await cli.RunCandidateAsync(attemptId, repository, deadline, default);
+            else
+                await cli.RunAsync(attemptId, repository, deadline, default);
+            return;
+        }
+
         var projects = scope.ServiceProvider.GetRequiredService<IProjectRegistry>();
         var workflow = scope.ServiceProvider.GetRequiredService<ITaskWorkflow>();
         var project = await projects.RegisterAsync("Restart", new ProjectSettings(5, AllowSecondaryMockSubscription: quota));

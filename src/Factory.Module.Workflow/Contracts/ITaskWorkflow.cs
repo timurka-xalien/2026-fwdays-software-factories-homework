@@ -13,14 +13,14 @@ public interface ITaskWorkflow
         CancellationToken cancellationToken = default);
 }
 
-public enum HumanAnswer { Continue = 1, Cancel, WaitForReset, SwitchProvider, Stop }
+public enum HumanAnswer { Continue = 1, Cancel, WaitForReset, SwitchProvider, Stop, Recheck }
 public enum WorkflowStatus
 {
     WaitingForHuman, Ready, Cancelled, AwaitingOutcome, WaitingForReset, Stopped, Blocked, MockCompleted,
     AwaitingVerification, Verified, NeedsReview
 }
 public enum AnswerResult { Applied, AlreadyResolved, QuestionNotFound, ProjectInactive, AnswerNotAllowed }
-public enum QuestionKind { Start, Quota }
+public enum QuestionKind { Start, Quota, Recovery, Authorization, Configuration }
 
 public sealed record TaskCheckpoint(
     Guid TaskId, Guid ProjectId, Guid StartVersionId, DateTimeOffset StartedAt,

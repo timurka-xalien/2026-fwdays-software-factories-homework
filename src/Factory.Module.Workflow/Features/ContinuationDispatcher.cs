@@ -1,5 +1,4 @@
 using Factory.Module.Execution.Contracts;
-using Factory.Module.Projects.Contracts;
 using Factory.Module.Workflow.Contracts;
 using Factory.Module.Workflow.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Factory.Module.Workflow.Features;
 
-internal sealed class ContinuationDispatcher(WorkflowDbContext db, IProjectRegistry projects,
+internal sealed class ContinuationDispatcher(WorkflowDbContext db, ProviderAuthorization authorization,
     IAttemptRegistry attempts, ILogger<ContinuationDispatcher> logger) : IContinuationDispatcher
 {
     public async Task DispatchPendingAsync(CancellationToken token)
@@ -43,42 +42,26 @@ internal sealed class ContinuationDispatcher(WorkflowDbContext db, IProjectRegis
         var registered = await attempts.FindAsync(work.RequestId, token);
         if (registered is null)
         {
-            var current = await projects.GetCurrentAsync(task.ProjectId, token);
-            work.DispatchVersionId = current?.VersionId;
-            work.DeniedBecause = CheckPermission(work, current?.Settings);
-            if (work.DeniedBecause is null)
+            if (await authorization.CheckRegistrationAsync(task, work, token) is Guid versionId)
             {
                 registered = await attempts.RegisterAsync(new AttemptRequest(work.RequestId, task.ProjectId,
-                    task.Id, work.Number, work.Subscription, current!.VersionId), token);
+                    task.Id, work.Number, work.Subscription, versionId), token);
             }
         }
 
-        if (registered is null)
-            task.Status = WorkflowStatus.Blocked;
-        else
+        if (registered != null)
         {
             var request = registered.Request;
             if (request.TaskId != task.Id || request.ProjectId != task.ProjectId ||
                 request.Number != work.Number || request.Subscription != work.Subscription)
                 throw new InvalidOperationException("Registration does not match the scheduled work.");
+            // A successful recheck can lose its acknowledgement after a previous denial.
+            work.DeniedBecause = null;
             work.DispatchVersionId = request.ConfigurationVersionId;
             work.AttemptId = registered.AttemptId;
             task.Status = WorkflowStatus.AwaitingOutcome;
         }
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
-    }
-
-    private static Denial? CheckPermission(Continuation work, ProjectSettings? settings)
-    {
-        if (settings is null)
-            return Denial.ProjectInactive;
-        if (work.Number > settings.AttemptLimit)
-            return Denial.AttemptLimit;
-        if (settings.Billing != BillingMode.Subscription)
-            return Denial.UnsupportedBilling;
-        if (work.Subscription == MockSubscription.Secondary && !settings.AllowSecondaryMockSubscription)
-            return Denial.SubscriptionRevoked;
-        return null;
     }
 }

@@ -2,7 +2,7 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-**Step 8 · independent verification.** The [synthetic rehearsal](#check-independent-verification) shows how a working local build can hide an incomplete commit. Workflow pins a SHA, Verification checks it in a fresh worktree and Workflow acts on the evidence. No live agent runs.
+**Step 9i · verifying a completed writer.** The offline CLI reports success twice. The [independent checker](#check-a-completed-writer) rejects the first commit for one extra newline and passes the repair. Both attempts remain recorded as completed.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
 - [Project memory](docs/memory.md) tracks agreed decisions, open questions and the next step.
@@ -28,7 +28,7 @@ In another PowerShell window, run `Invoke-RestMethod http://127.0.0.1:5080/healt
 
 ### Why the reference points one way
 
-The solution lists six production projects and four test projects. Inspect the direct production references with PowerShell.
+The solution lists six production projects, four test projects and one offline CLI fixture. Inspect the direct production references with PowerShell.
 
 ```powershell
 Get-ChildItem src -Directory | ForEach-Object {
@@ -63,7 +63,7 @@ dotnet build Factory.slnx
 dotnet test Factory.slnx --no-build
 ```
 
-Expect fifteen passing cases offline with Git on PATH. Four check module visibility, five check persistence, two check messaging, one checks project input and one checks that an omitted answer cannot grant permission. The other two check Git workspace reuse and commit IDs. Each visibility test checks that it selected the module's internal context. Thirty-one [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
+Expect twenty-seven passing cases offline with Git on PATH. Four check module visibility, five check persistence, two check messaging, one checks project input and one checks that an omitted answer cannot grant permission. Two check Git workspace reuse and commit IDs. Six exercise the Claude Code preflight using synthetic inputs. Two check the stand-in's environment for each billing method. One checks the surviving writer in a Windows job or Linux session after the CLI exits. One pushes to a disposable bare Git repository and checks the destination. Two check draft identity and a draft disappearing after the launch check. Each visibility test checks that it selected the module's internal context. Seventy-one [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
 
 To reproduce the control failure, change [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
 
@@ -73,16 +73,16 @@ The rule checks [compiled visibility](docs/architecture.md#agreed-contract-owner
 
 The [five offline cases](tests/Factory.ArchitectureTests/MigrationOwnershipTests.cs) inspect the EF models and generated SQL. Each module must map the shared tables even though its migrations exclude them. Removing `MapSharedTablesForModule()` from [Execution](src/Factory.Module.Execution/Persistence/ExecutionDbContext.cs) should fail its case after a rebuild.
 
-To exercise actual migrations on Windows, use PowerShell 7.4+, `dotnet-ef` 10 and the PostgreSQL utilities `initdb`, `pg_ctl`, `createdb` and `psql` on PATH. Run from the repository root.
+For the [Linux Docker check](#run-the-linux-rehearsal-in-docker), the image includes all prerequisites. To exercise migrations directly on Windows or Linux, use PowerShell 7.4+, `dotnet-ef` 10 and the PostgreSQL utilities `initdb`, `pg_ctl`, `createdb` and `psql` on PATH. Run from the repository root.
 
 ```powershell
 dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1
 ```
 
-The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Projects adds `projects` and `configuration_versions`. Execution adds `attempts`. Workflow adds `tasks`, `questions`, `human_decisions` and `continuations`. Verification adds `reports`. Infrastructure adds `inbox`, `outbox` and `event_log`.
+The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Projects adds `projects` and `configuration_versions`. Execution adds `attempts` and `cli_runs`. Workflow adds `tasks`, `questions`, `human_decisions`, `continuations` and `authorization_checks`. Verification adds `reports`. Infrastructure adds `inbox`, `outbox` and `event_log`.
 
-On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final sixteen tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
+On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final eighteen tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
 
 For future migrations use the owning project with `--startup-project src/Factory.Api`, `--context <Name>DbContext` and `--output-dir Persistence/Migrations`. Change the generated migration class to `internal` before rerunning the visibility checks.
 
@@ -95,7 +95,7 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 ```
 
-Expect nine architecture, eight messaging, six Projects and twenty-three Workflow tests to pass with no skips. The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
+Expect nine architecture, eight messaging, six Projects and seventy-five Workflow tests to pass with no skips. The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
 
 | Interruption or duplicate | Check after recovery |
 | --- | --- |
@@ -170,7 +170,7 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 ```
 
-[CandidateReviewTests](tests/Factory.WorkflowTests/CandidateReviewTests.cs) uses a temporary repository with no remote. The test drives explicit in-process calls and supplies synthetic commits in place of an agent. The API does not automatically build repositories.
+[CandidateReviewTests](tests/Factory.WorkflowTests/CandidateReviewTests.cs) uses a temporary repository with no remote. The test drives explicit in-process calls and supplies synthetic commits in place of an agent. The opt-in worker checks pinned commits from [interrupted](#check-interrupted-candidates) and [completed](#check-a-completed-writer) writers.
 
 | What changes | What the factory can conclude |
 | --- | --- |
@@ -183,6 +183,209 @@ pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 | Publishing the result fails | No report or outgoing verdict commits. The checkout remains available and another check uses a fresh directory. |
 
 The tests remove their disposable repository, evidence and database at teardown. For the handling of real evidence and the limits of this rehearsal, see [verification history](docs/run-history.md#step-8-verification-evidence).
+
+## Run the Linux rehearsal in Docker
+
+The Linux runner targets modern glibc with pidfd support and readable procfs. The tested image uses Ubuntu 24.04. From the repository root with Docker running Linux containers, build the [test image](tests/Linux.Dockerfile) and run it without external network access.
+
+```sh
+docker build -f tests/Linux.Dockerfile -t factory-rehearsal:linux .
+docker run --rm --init --network none --cpus 2 --memory 1024m -e DOTNET_PROCESSOR_COUNT=1 -e DOTNET_ThreadPool_ForceMinWorkerThreads=4 -e DOTNET_GCConserveMemory=5 factory-rehearsal:linux
+```
+
+The build downloads the SDK, PostgreSQL and .NET dependencies. The [build context](tests/Linux.Dockerfile.dockerignore) includes the solution, SDK policy, factory sources and tests. The test process runs as the image's unprivileged user. No database, credentials, bind mount or exposed port is required on the host. The container runs migrations and the full suite with a disposable PostgreSQL cluster. Use `--init` so orphaned fixture processes can be reaped after the controller dies.
+
+This exercises a controller process restart inside a running Linux container. Replacing the whole container also replaces its PID namespace. Recovery pauses on a changed or unreadable scope. The [deployment plan](docs/memory.md#agreed-controller-deployment-plan) uses the existing PostgreSQL server through `ConnectionStrings__Factory` and external named volumes for workspaces, execution logs and verification evidence. The disposable cluster belongs only to the test suite.
+
+## Check CLI recovery
+
+Use the [Linux container](#run-the-linux-rehearsal-in-docker) or run directly with Git and the [migration prerequisites](#check-migration-ownership). Start in the Git root.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
+```
+
+Look for [CliRehearsalTests](tests/Factory.WorkflowTests/CliRehearsalTests.cs). The test project deploys [Factory.ClaudeStandIn](tests/Factory.ClaudeStandIn/Program.cs) beside the test host. The adapter can launch only this fixed file. It has no provider account, network task, agent tools or real repository. The test starts the API with automatic mock execution disabled and enables `Factory__EnableCliRehearsalRecovery` on restart. The switch is off by default. It enables a startup scan of unfinished runs and a polling worker for recovered verification requests. Neither worker can launch a coding agent.
+
+| Observation | Factory response |
+| --- | --- |
+| The controller dies after one line and part of the next. The CLI completes line two during downtime. | Restart reads from the saved byte offset. The same PID finishes with three complete records and one event. The restarted Linux controller lacks the exit code and records `ExitUnknown`. |
+| A matching writer is still running beyond its deadline. | Request a stop and pause the task. |
+| Creation time differs by one tick, the image differs or the launch has no durable PID. | Leave the process alone and request human review. |
+| A complete result remains but the PID is gone and the exit code is unavailable. | Record the missing exit status. The elapsed deadline cannot explain the exit. |
+| A final result lacks its newline or the agent exits with an error after reporting success. | Keep an interrupted attempt. No replacement is scheduled. |
+
+The [checkpoint](docs/run-history.md#offline-cli-checkpoint) describes what survives. The test deletes its own temporary logs and repository. `MockCompleted` still needs [independent verification](#check-independent-verification). A Stop answer closes an interrupted task without signalling a process of uncertain identity.
+
+## Check interrupted candidates
+
+Use the [CLI recovery prerequisites](#check-cli-recovery) on Windows or Linux. Run from the Git root.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
+```
+
+The [interrupted candidate tests](tests/Factory.WorkflowTests/InterruptedCandidateTests.cs) use a fresh project, disposable database and local repository with no remote. The test-only stand-in commits through [LibGit2Sharp](https://www.nuget.org/packages/LibGit2Sharp/0.32.0) in its own process. It exits with code 4 without a final result. Only an explicit `RunCandidateAsync` launch enables this experiment. The earlier inspection mode retains its original recovery rules.
+
+| What the fixture does | What to look for |
+| --- | --- |
+| Commit the correct two-file program during controller downtime | Two restarts, one interrupted attempt, one verification report and a verified task |
+| Commit a program with an extra newline, then advance the branch after Execution records the SHA | The first SHA fails. Competing workers leave one evidence file. Lowering the limit before dispatch blocks attempt two. |
+| Leave uncommitted edits with the original HEAD | Retry evaluation preserves the edits. The base commit gets no report. |
+| Use another attempt's marker or add a second marked commit | The task waits for human review. No automatic check or replacement starts. |
+| Lose the recorded repository before verification | The task enters `NeedsReview` without a replacement. |
+
+See the [recovery evidence](docs/run-history.md#interrupted-candidate-evidence) for the ownership assumptions and the records that explain the result. The synthetic fixture has no external tools or remote effects. Do not enable these workers against untrusted repositories.
+
+## Check a surviving tool
+
+Imagine a ten-minute attempt. At minute seven the CLI crashes while a generator still needs thirty seconds to finish. The generator can use the remaining three minutes. The controller checks the final Git state once the writer has exited. A restart does not grant another ten minutes.
+
+On Windows or Linux, run from the Git root with the [migration prerequisites](#check-migration-ownership). The first test exercises platform process tracking without a database. The last command also runs the restart scenarios.
+
+```powershell
+dotnet build Factory.slnx
+dotnet test tests/Factory.WorkflowTests --no-build --filter FullyQualifiedName~ToolJobTests
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
+```
+
+To isolate the late commit and competing monitors, use `pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter FullyQualifiedName~Surviving_tool`. The other test assemblies can report no matching tests. Check that the Workflow case actually ran.
+
+| [Rehearsal](tests/Factory.WorkflowTests/SurvivingToolTests.cs) | Expected result |
+| --- | --- |
+| Kill the controller, let the CLI exit and keep its writer alive | `WaitingForTool` survives another interruption. No retry, verification request or outcome appears while the writer is active. |
+| Let the writer commit while two monitors compete | One interrupted outcome, one pinned SHA, a passing independent check and no second coding attempt. |
+| Move the original deadline into the past | Recovery stops the verified writer. With no commit, Workflow schedules a retry subject to the usual checks. |
+| Change the recorded tool creation time by one tick | The tool stays alive. The task waits for review. No automatic retry or checkout reuse follows. |
+
+Only the explicit `RunToolAsync` fixture starts a child. It runs one fixed copy of the test executable in writer mode. See [process evidence](docs/run-history.md#surviving-tool-evidence) for the limits of this check. Live agents and untrusted workspaces remain out of scope.
+
+## Check an interrupted push
+
+Build the solution and run these tests on Windows or Linux with the [migration prerequisites](#check-migration-ownership). The [Docker rehearsal](#run-the-linux-rehearsal-in-docker) includes the same tests.
+
+```powershell
+dotnet build Factory.slnx
+dotnet test tests/Factory.WorkflowTests --no-build --filter FullyQualifiedName~FixtureRemoteTests
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter FullyQualifiedName~Push_
+```
+
+Look for ten Workflow cases in the filtered PostgreSQL run. Other assemblies can report no matches. The [stand-in](tests/Factory.ClaudeStandIn/Program.cs) commits and pushes in-process to a temporary bare repository. No external remote, provider, credentials or PR service is involved.
+
+In the [restart tests](tests/Factory.WorkflowTests/InterruptedPushTests.cs), the controller dies with no recorded outcome. Suppose the task starts at A and the agent creates a marked child B.
+
+| Remote task branch at recovery | Factory response |
+| --- | --- |
+| Points to B | Record `AtCandidate` and verify B once, even if the local tracking ref still says A. |
+| Still at A, or absent both times | Record `Unconfirmed` and verify B locally. Leave the remote alone. |
+| Another commit, or an existing branch disappeared | Record `Unexpected` and pause for review. |
+| Remote unreadable or candidate identity uncertain | Record `Unknown` and pause for review. |
+
+If there is no new commit and the remote is unchanged, retain edits for retry evaluation. See [push evidence](docs/run-history.md#interrupted-push-evidence) for the distinction between publication and verification.
+
+## Check draft PR recovery
+
+Use the [migration prerequisites](#check-migration-ownership) on Windows or Linux, or run the [full Docker rehearsal](#run-the-linux-rehearsal-in-docker). No hosting account, network access to a PR service or provider credentials are needed.
+
+```powershell
+dotnet build Factory.slnx
+dotnet test tests/Factory.WorkflowTests --no-build --filter FullyQualifiedName~DraftLookupTests
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter FullyQualifiedName~Draft_
+```
+
+Look for two offline cases and eight Workflow cases in the filtered PostgreSQL run, which includes those two. Other assemblies can report no matches. The [tests](tests/Factory.WorkflowTests/InterruptedDraftTests.cs) use a bare Git repository and a task-specific PR response file outside the worktree.
+
+| Observation after interruption | Expected response |
+| --- | --- |
+| One open draft for this repository, task branch, base and candidate SHA | Save its number and verify that SHA once. Two recovery monitors leave the service file untouched. |
+| Git has B and the first draft query returns an empty list | Verify B with draft state `Unconfirmed`. Recovery creates nothing. |
+| More than one match, wrong identity, stale SHA or a known draft disappears | Pause for review. A conflict detected before launch prevents the writer from starting. |
+| The query response is unreadable | Record `Unknown` and pause for review. |
+
+In the repair scenario, the first candidate fails the exact output check. The next attempt pushes a fix to the same draft #73. Both verdicts remain available under their own SHAs. See [draft evidence](docs/run-history.md#draft-pr-evidence).
+
+## Check a completed writer
+
+Run the [four cases](tests/Factory.WorkflowTests/CompletedCandidateTests.cs) with the [disposable PostgreSQL setup](#check-event-delivery), Git and the .NET SDK. The local stand-in uses the same candidate prompt as Step 9b. A fixture file named `report-success` tells it to emit a complete success record and exit zero. No provider login or network repository is involved.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter 'FullyQualifiedName~Completed_writer_'
+```
+
+| What the writer leaves behind | What the factory does |
+| --- | --- |
+| B prints `ready` followed by a newline | Wait for the independent check. Only `OutputMismatch` triggers retry evaluation. The harness selects the repair for C, which prints exactly `ready` and passes after a controller restart. |
+| B is correct, then the branch moves to a broken C before event delivery | Verify B. Leave C untouched and unverified. |
+| Only uncommitted changes | Preserve the edits and evaluate a retry. Lowering the limit to one prevents a second attempt. |
+| A commit marked for a different attempt | Keep the completed outcome and pause for review. |
+
+See [how the factory records the two verdicts](docs/run-history.md#completed-writer-evidence). The fixture scripts the correction. It does not yet teach the next agent what failed.
+
+## Check provider authorization
+
+Run the [full PostgreSQL rehearsal](#check-event-delivery) on Windows or Linux with Git on PATH. Do not set an API key for this exercise. The mock account probe uses synthetic observations only.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
+```
+
+The [billing tests](tests/Factory.WorkflowTests/ProviderAuthorizationTests.cs) exercise these cases.
+
+| Project and configured credentials | Result |
+| --- | --- |
+| Subscription only, matching login | Subscription route regardless of credit, overage or auto-reload settings |
+| API mode with only the matching API key | API route. Supplying the key authorizes paid use. |
+| Subscription and API key both configured | Configuration error in either mode, regardless of which login wins at the provider |
+| Missing or mismatched credentials, or a probe response for the wrong provider slot | Configuration question |
+| Unknown login, incomplete credential information or unavailable probe | Authorization question |
+| Project archived, secondary subscription revoked or attempt limit exceeded | Blocked by current project policy |
+
+**Recheck** retries the safety check on the same pending work. It cannot bypass a conflict or switch a subscription to API-key authentication. **Stop** closes the task. A task paused for conflicting credentials still requires Recheck after the conflict is resolved.
+
+The [CLI launch test](tests/Factory.WorkflowTests/CliAuthorizationTests.cs) introduces a second credential after registration. The first launch creates no process, log directory or CLI row. After the credential conflict is resolved, a valid Recheck lets the same attempt proceed once. See [the audit trail](docs/run-history.md#provider-authorization-evidence). The mock runner never reads real credentials.
+
+## Check launch environment
+
+The owner chooses which account to use. Switching from one subscription login to another requires no factory approval or Recheck. The factory stores no account ID. The project still selects subscription or API-key authentication. Configuring both remains an error.
+
+```powershell
+dotnet test tests/Factory.WorkflowTests --no-build --filter FullyQualifiedName~LaunchEnvironmentTests
+```
+
+[These tests](tests/Factory.WorkflowTests/LaunchEnvironmentTests.cs) check both synthetic billing methods. Linux passes only `FACTORY_MOCK_ROUTE`. Windows adds `SystemRoot`. The [full PostgreSQL rehearsal](#check-event-delivery) also checks the route reported by the child process. No real login or key is needed.
+
+## Inspect Claude Code login
+
+This optional diagnostic uses `%USERPROFILE%\.local\bin\claude.exe` on Windows and `$HOME/.local/bin/claude` on Linux. Run it only with a trusted local installation and user profile. It checks the default profile even if the parent shell selects a different one. No database or project is needed.
+
+```powershell
+dotnet build Factory.slnx
+dotnet run --project src/Factory.Api --no-build --no-launch-profile -- preflight claude
+$LASTEXITCODE
+```
+
+Example for a Claude account login
+
+```json
+{"ProfileLogin":"ClaudeAi","Finding":"ProfileObserved"}
+```
+
+**Exit 0** means the diagnostic observed a supported profile login. Exit 1 means a conflict, override or inconclusive login. Exit 2 means invalid preflight arguments. This command never launches a task or grants a future attempt permission.
+
+**Subscription runs may cost money.** The owner controls [usage credits and auto-reload](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans) at the provider. The factory neither changes those settings nor asks for evidence that they are disabled. The quota policy applies when the provider actually reports exhaustion.
+
+| Finding | What the factory learned |
+| --- | --- |
+| `ProfileObserved` | The default profile reports a Claude account or API key. The project's billing mode determines the required credential method. |
+| `ConflictingCredentials` or `EnvironmentOverride` | The factory detected competing login methods or a parent environment that could change the effective login. |
+| `SignedOut`, `Expired` or `UnsupportedLogin` | No supported current login was established. |
+| `Unavailable` or `InvalidStatus` | Check the installation and CLI version. A timeout, missing executable or inconsistent response gives no permission. |
+
+The [preflight](src/Factory.Module.Execution/Features/Cli/ClaudePreflight.cs) runs only `--setting-sources user auth status --json` in a temporary directory. It suppresses optional traffic, but does not enforce network isolation. The factory discards raw output. Keep provider diagnostics private. The [six offline tests](tests/Factory.WorkflowTests/ClaudePreflightTests.cs) need no Claude installation. See [how the evidence is interpreted](docs/architecture.md#step-9d-claude-code-preflight).
 
 ## Try the first experiment
 

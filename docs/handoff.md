@@ -1,12 +1,14 @@
 # Implementation handoff
 
-**Resume at [Step 9](#step-9--claude-code-cli)**. The controller now checks a pinned synthetic commit independently and handles its verdict. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
+**Continue [Step 9](#step-9--claude-code-cli) without model calls.** Step 9i verifies commits after normal CLI completion. Account selection and subscription spending belong to the owner. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 
 ## How to work together
 
-Read [AGENTS.md](../AGENTS.md) and [project memory](memory.md) first. Skip general development tutorials. Focus on factory patterns and how the controller behaves in concrete scenarios, including failure, recovery and evidence. Discuss one unresolved decision at a time. Keep agreed decisions settled unless new evidence changes the trade-off. Prefer explicit code and defer extra machinery until a concrete need appears.
+Read [AGENTS.md](../AGENTS.md) and [project memory](memory.md) first. Skip general development tutorials. Focus on factory patterns and how the controller behaves in concrete scenarios, including failure, recovery and evidence. Discuss one unresolved decision at a time. Include a concrete example in every question, with the consequences of each option. Keep agreed decisions settled unless new evidence changes the trade-off. Prefer explicit code and defer extra machinery until a concrete need appears.
+
+When a change touches no OS-specific code, verify on Windows only. For OS-specific changes, implement and test both Windows and Linux in the same step, using Docker for Linux. Record any gaps in the required checks. KBD-01 alone targets Windows.
 
 At the end of each step, update the checkpoint in memory with what actually ran, the result, any remaining risk and the next step. Keep this handoff aligned with that checkpoint. Examples, proposed tests and the sequence below are planning aids.
 
@@ -61,15 +63,85 @@ The build was clean, the API returned HTTP 200, and offline tests passed 13 and 
 
 ## Step 8 · worktrees and independent verification
 
-The owner selected a factory-owned .NET build and exact output check. [Reproduce the experiment](../README.md#check-independent-verification) with Git on PATH. The [candidate review](architecture.md#step-8-candidate-review) uses explicit capture and check calls, an external project, one automatic report per attempt and a durable verdict. It retains implementation edits across retries and checks each saved SHA independently. The harness supplies a temporary repository. The controller has no unattended verification worker or live repository binding yet.
+The owner selected a factory-owned .NET build and exact output check. [Reproduce the experiment](../README.md#check-independent-verification) with Git on PATH. The [candidate review](architecture.md#step-8-candidate-review) uses explicit capture and check calls, an external project, one automatic report per attempt and a durable verdict. It retains implementation edits across retries and checks each saved SHA independently. The harness supplies a temporary repository. Step 9b adds an opt-in verification worker for recovered candidates. Live repository binding remains open.
 
 Build passed with zero warnings and errors. The API returned HTTP 200. Offline tests passed 15 and skipped 31. The full rehearsal verified 16 tables and passed 46 tests with no skips. Local output was correct with an untracked source file. The clean build rejected the first commit with CS2001, then passed the second despite a later commit on the task branch. An extra newline failed the check. Unavailable input and modified evidence each led to `NeedsReview`. Publication failure kept the checkout for inspection. The temporary server and repositories were removed. The global EF tool still warns about its older patch version.
 
 ## Step 9 · Claude Code CLI
 
-Proposed first slice — exercise launch, file capture, exit and restart against a local CLI stand-in before any live call. Keep Step 7's pure mock inside its existing transaction. A real process needs a separate launch boundary and the [agreed recovery checks](run-history.md#agreed-local-restart-policy). Discuss the first unresolved adapter decision with the owner. Recheck current official CLI and billing documentation before live integration.
+### Step 9a · offline CLI recovery
 
-The Step 8 checker only understands the synthetic two-file fixture. It runs under the same Windows identity. A live run needs the [preconditions below](#before-any-live-product-run), a protected KBD-01 checker and a decision about provider authorization. No live run is approved.
+The owner chose `stream-json` with checkpoints at complete line boundaries. The [first offline slice](architecture.md#step-9-offline-cli-rehearsal) uses a controlled stand-in on Windows and Linux. The [reproduction commands](../README.md#check-cli-recovery) exercise a direct launch, incremental file capture and recovery in a fresh host. Only the test project deploys the executable. Stop is the only supported response to the new recovery question. It closes the task and never signals an unidentified writer.
+
+The build passed with zero warnings and errors. Health returned HTTP 200. Offline tests passed 15 and skipped 39. The full disposable PostgreSQL rehearsal verified 17 tables and passed 54 tests including eight new CLI cases. The same process wrote through controller downtime and produced three complete records and one event. Deadline enforcement, identity checks, interrupted launch, missing exit status, a torn line and a nonzero exit all behaved as intended. The test simulates the missing PID and lost identity by changing the disposable checkpoint. Global EF tooling still warns about its older patch version. No persistent database or live provider was used.
+
+### Step 9b · interrupted candidates
+
+The owner chose one direct child of the starting SHA on the task branch, with an attempt marker. [Reproduce the experiment](../README.md#check-interrupted-candidates). The test-only writing mode commits through LibGit2Sharp, then exits before emitting a result. No child tools are allowed. The controller saves the [recovery evidence](run-history.md#interrupted-candidate-evidence) before notifying Workflow. The existing opt-in startup setting also enables a separate poll for durable recovered verification requests. A busy checker holds a session advisory lock for its attempt. After a crash, verification may repeat before the report commits. The original interrupted outcome remains intact.
+
+Verified a clean build, HTTP 200, 15 offline passes with 45 skips, and 60 passes across the full disposable rehearsal with 17 tables. Six new scenarios exercise two restarts, a pinned failure and a denied retry, edits without a commit, incorrect ownership, a second marked commit and missing input. The global EF tooling still warns about its older patch version. The tests exercise synthetic code only.
+
+### Step 9c · provider authorization
+
+[Reproduce the billing rehearsal](../README.md#check-provider-authorization). The owner confirmed that subscription and API-key credentials are mutually exclusive. Both present means a configuration error. A supplied key authorizes paid use in API mode. Subscription mode never switches to API-key authentication. The [two checks](architecture.md#step-9c-provider-authorization) use synthetic observations. The default mock account is subscription-only. The implementation uses Recheck or Stop provisionally. A recheck never overrides a failed check or schedules a new continuation.
+
+Verified a clean build and health response, 15 offline passes with 52 skips, and all 67 tests with 18 tables on disposable PostgreSQL. The [new migration](../src/Factory.Module.Workflow/Persistence/Migrations/20261223154324_ProviderAuthorization.cs) preserved earlier question kinds and order. The original launch check prevented CLI file creation after a billing change. Step 9d replaces that case with a second credential appearing before launch. A corrected account and fresh check reused the original attempt. The default EF tool still warns about its older patch version. No live account was used.
+
+### Step 9d · Claude Code profile preflight
+
+[Run the Windows diagnostic](../README.md#inspect-claude-code-login). The installed Claude Code 2.1.327 returned a supported profile login. A synthetic API-key variable alongside the saved login produced a conflict. Extra arguments were rejected. The command prints only the profile category and finding. It never calls a model or writes an authorization row. [Profile evidence](architecture.md#step-9d-claude-code-preflight) is specific to the default profile and filtered environment.
+
+The owner removed the Step 9c spending restrictions for subscriptions. The provider may use credits, charge overages or auto-reload at the owner's discretion. The probe checks the credential method for the selected provider slot. Unknown credentials still pause the task. The [quota policy](memory.md#agreed-subscription-quota-policy) applies to actual quota interruptions.
+
+The build was clean and health returned HTTP 200. Offline tests passed 21 and skipped 53. All 74 tests passed with 18 tables on disposable PostgreSQL. The CLI rehearsal caught the second credential before launch and reused the same reservation after Recheck. The global EF tool still warns about its older patch version. The temporary server stopped.
+
+### Step 9e · owner-selected accounts
+
+[Check the launch environment](../README.md#check-launch-environment). The owner explicitly chose to manage account selection. Switching accounts by itself never pauses an attempt. Do not introduce identity capture or verification. The provisional migration was removed before any persistent use.
+
+The [authorization gate](architecture.md#step-9e-owner-selected-accounts) keeps the subscription and API-key methods mutually exclusive and checks current project settings. The stand-in receives the authorized route and, on Windows, SystemRoot. No provider credentials or personal identifiers are needed. Recovery still checks process identity and worktree ownership.
+
+Verified a clean build and HTTP 200 Healthy. Offline tests passed 23 with 53 skips. All 76 tests passed with 18 tables on disposable PostgreSQL. The server stopped. The global EF tool still warns about its older patch version.
+
+### Step 9f · surviving tools
+
+[Reproduce the Windows or Linux rehearsal](../README.md#check-a-surviving-tool). The owner chose to let a verified writer finish within the original deadline even after the CLI exits. Recovery resumes [waiting for the tool](run-history.md#surviving-tool-evidence) before Git reconciliation. A mismatched identity leaves the writer untouched and pauses the task.
+
+Three Windows observations shaped the fixture. The job name was unavailable when the last handle closed despite a surviving writer. Passing a query-only handle through the fixture kept the name available. The first hidden-console launch reported two active processes after CLI exit. A detached writer left exactly one. Windows also retained an exited CLI PID after its image path became unavailable. Recovery checks the creation time against the saved CLI identity in this case. It verifies the still-live tool independently before waiting or stopping it. Keep the existing no-child modes intact. This demonstration covers one trusted writer and cannot establish general process isolation.
+
+The final build was clean and health returned HTTP 200. Offline tests passed 24 and skipped 56. All 80 tests passed on disposable PostgreSQL with 18 tables. The waiting state survived a second monitor interruption. Two monitors recovered one verified commit from the original attempt. The timeout and mismatched identity cases passed. The [filtered test](../README.md#check-a-surviving-tool) isolates the late commit. The temporary server stopped. Global EF tooling still warns about its older patch version.
+
+### Step 9f · Windows and Linux support
+
+The [Linux runner](architecture.md#linux-execution-and-recovery) uses a new session and pidfds. A restarted Linux controller cannot collect the original child's exit status. Preserve `ExitUnknown` even with a complete result. Check a qualifying commit once the writer has exited. A change of boot or PID namespace requires review.
+
+[Run the Linux suite in Docker](../README.md#run-the-linux-rehearsal-in-docker). The isolated container passed all 80 tests against PostgreSQL 16, verified 18 tables and returned HTTP 200 Healthy. The native Windows regression also passed all 80 tests with PostgreSQL 14 and returned HTTP 200 Healthy. Both builds had zero warnings and errors. Run Windows and Docker suites sequentially on a memory-constrained machine. The first overlapping run exhausted available memory. Use the documented limits. The Dockerfile is for testing. Production isolation, persistent storage, container replacement and a real Linux profile check remain open.
+
+Connect to the owner's existing PostgreSQL server using `ConnectionStrings__Factory` for native and Docker deployments. Omit PostgreSQL services and database volumes from the factory stack. Keep the disposable test cluster isolated from that server.
+
+Use external named volumes for workspaces, execution logs and verification evidence. For deployment, add the [container replacement test](memory.md#agreed-storage-responsibilities). The disposable Docker suite cannot establish persistence across deploys. Preserve the paths used by stored repository roots, linked Git worktrees and evidence references.
+
+### Step 9g · interrupted pushes
+
+The owner chose to verify a valid local candidate when the remote branch is unchanged and record publication as unconfirmed. [Run the push rehearsal](../README.md#check-an-interrupted-push). The test-only agent pushes to the assigned branch in a local bare repository. [Execution](architecture.md#step-9g-interrupted-pushes) saves the baseline before launch and reads the actual branch during recovery. It never pushes during recovery. The existing Workflow path verifies eligible candidates and pauses on ambiguous evidence.
+
+Both builds passed without warnings or errors and both health checks returned HTTP 200 Healthy. All 90 tests passed on each platform, including ten push cases. The `PushEvidence` migration extended `execution.cli_runs` with three nullable fields. Both disposable PostgreSQL rehearsals verified 18 tables. Docker disconnected during the first Linux run. The complete rerun passed with the updated [Docker limits](../README.md#run-the-linux-rehearsal-in-docker). See the [checkpoint](memory.md#step-9g-interrupted-pushes) for the limits of this evidence.
+
+### Step 9h · draft PR recovery
+
+[Run the draft rehearsal](../README.md#check-draft-pr-recovery). The owner chose to verify B and record the draft as unconfirmed when the first query succeeds with no results. [Execution](architecture.md#step-9h-draft-pr-recovery) checks the repository, head, base, remote SHA, open draft state and any established PR number. The controller never creates a PR during recovery. A pre-launch conflict rejects the explicit call. An uncertain recovery leaves the task waiting for review.
+
+The nullable `DraftEvidence` migration extends `execution.cli_runs`. All 98 tests passed on Windows and Linux. The eight draft cases were also run separately on both after adjusting the cold startup wait in the test harness. See the [checkpoint](memory.md#step-9h-draft-pr-recovery) for evidence and limitations.
+
+### Step 9i · completed writers
+
+[Run the normal completion rehearsal](../README.md#check-a-completed-writer). The [event flag](architecture.md#step-9i-completed-writers) distinguishes a completed writer from a simulation or inspection. In both attempts the CLI reports success and exits zero. B prints an extra newline and fails. C passes after a restart. The owner chose to preserve edits and evaluate a retry under current policy when a completed writer leaves no new commit. An ambiguous commit still triggers human review. See the [checkpoint](memory.md#current-checkpoint--step-9i-completed-writers).
+
+Windows verification passed with a clean build, HTTP 200 Healthy and all 102 tests on disposable PostgreSQL. There were no OS-specific changes. The [four new cases](../tests/Factory.WorkflowTests/CompletedCandidateTests.cs) cover repair, branch movement before event delivery, the current retry limit and uncertain attribution.
+
+**Proposed next slice · Step 9j.** Give the offline retry a limited explanation of the failed verification. For example, the stand-in could fix B's newline only when the retry request identifies B and describes the public output requirement. Today the test removes a fixture flag to script the repair. Keep raw logs and private cases out of the request. Keep live calls, external pushes and real PR creation disabled.
+
+The Step 8 checker only understands the synthetic two-file fixture. It runs under the same local identity as the writer on each platform. A live run needs the [preconditions below](#before-any-live-product-run), a protected KBD-01 checker and project-specific permission to share data with the provider. No live product run has been requested.
 
 ## Proposed sequence after setup
 
@@ -103,8 +175,8 @@ The Step 8 checker only understands the synthetic two-file fixture. It runs unde
 
 - Keep the keyboard converter for the factory to implement. [KBD-01](KBD-01.md) fixes the behavior and UTF-8 CLI contract. The deliberately broken whole-line converter and the fix must face the same independent checker. The checker should reject `Руддщ Привет` for `Hello Ghbdtn` and accept `Hello Привет`.
 - Complete the [task card](../task-template.md) with the owner. Resolve the product repository, base commit, edit scope, permitted remote, limits, approval rules, protected checker and verification command. A trusted mock exercise is the first execution milestone.
-- Follow the [billing policy](memory.md#agreed-billing-policy). Only the included subscription allowance is available by default. Keep API authentication explicit. No paid runs, live product runs, pushes or submissions have been authorized by this handoff.
-- Use synthetic data on local Windows. Worktrees share Git metadata and same-user processes can access each other's files. Test the actual restrictions. Local Docker testing and the VPS rollout come later.
+- Follow the [billing policy](memory.md#agreed-billing-policy). The default is subscription authentication with owner-managed provider charges. Keep API authentication explicit. A supplied key is spending approval for the API route. This offline rehearsal supplies no real key and does not authorize live product runs, pushes or submissions.
+- Use synthetic data on local Windows and Linux. Worktrees share Git metadata and same-user processes can access each other's files. Test the actual restrictions. Production packaging and the VPS rollout come later.
 - Keep operational logs and private cases outside Git. Save public-safe commands, candidate SHAs, checker and requirement versions, observed outcomes and limitations in the [proof pack](../proof-pack.md). Follow the [course requirements](course.md#5-what-counts-for-the-homework) for the assessment, video and single upstream PR.
 
 ## Verified baseline

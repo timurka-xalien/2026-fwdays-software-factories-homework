@@ -1,9 +1,28 @@
 using Factory.Api;
 using Factory.Infrastructure.Persistence;
 using Factory.Module.Execution;
+using Factory.Module.Execution.Contracts;
 using Factory.Module.Projects;
 using Factory.Module.Verification;
 using Factory.Module.Workflow;
+
+if (args is ["preflight", ..])
+{
+    if (args is not ["preflight", "claude"])
+    {
+        Console.Error.WriteLine("Expected 'preflight claude' with no other arguments.");
+        Environment.ExitCode = 2;
+        return;
+    }
+
+    var builder = Host.CreateEmptyApplicationBuilder(null);
+    builder.Services.AddExecution(null);
+    using var diagnostic = builder.Build();
+    var report = await diagnostic.Services.GetRequiredService<IClaudePreflight>().InspectAsync();
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(report));
+    Environment.ExitCode = report.Finding == ClaudeFinding.ProfileObserved ? 0 : 1;
+    return;
+}
 
 var app = FactoryHost.Build(args);
 await app.RunAsync();
@@ -26,6 +45,12 @@ namespace Factory.Api
             if (!string.IsNullOrWhiteSpace(connectionString))
             {
                 builder.Services.AddHostedService<OutboxWorker>();
+                if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) &&
+                    builder.Configuration.GetValue<bool>("Factory:EnableCliRehearsalRecovery"))
+                {
+                    builder.Services.AddHostedService<CliRecoveryWorker>();
+                    builder.Services.AddHostedService<RecoveredCandidateWorker>();
+                }
                 if (builder.Configuration.GetValue<bool>("Factory:EnableMockExecution"))
                     builder.Services.AddHostedService<MockExecutionWorker>();
             }

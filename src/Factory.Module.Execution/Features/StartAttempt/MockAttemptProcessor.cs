@@ -6,7 +6,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Factory.Module.Execution.Features.StartAttempt;
 
-internal sealed class MockAttemptProcessor(ExecutionDbContext db, IAgentRunner runner, ILogger<MockAttemptProcessor> logger)
+internal sealed class MockAttemptProcessor(ExecutionDbContext db, IAgentRunner runner,
+    IAttemptLaunchGate gate, ILogger<MockAttemptProcessor> logger)
     : IMockAttemptProcessor
 {
     public async Task RunPendingAsync(CancellationToken token)
@@ -35,11 +36,15 @@ internal sealed class MockAttemptProcessor(ExecutionDbContext db, IAgentRunner r
         var attempt = await db.Attempts.FromSql($"""
             SELECT * FROM execution.attempts WHERE id = {id} AND outcome IS NULL FOR UPDATE SKIP LOCKED
             """).SingleOrDefaultAsync(token);
-        if (attempt is null)
+        if (attempt is null || await db.CliRuns.AnyAsync(r => r.AttemptId == id, token))
+            return;
+
+        var registered = attempt.ToContract();
+        if (await gate.AuthorizeAsync(registered, token) is not { } route)
             return;
 
         // Only a side-effect-free mock can run inside this transaction.
-        var outcome = runner.Run(attempt.ToContract());
+        var outcome = runner.Run(registered, route);
         if (!Enum.IsDefined(outcome))
             throw new InvalidOperationException("Unknown runner outcome.");
         attempt.Outcome = outcome;

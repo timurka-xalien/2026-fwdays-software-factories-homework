@@ -22,7 +22,7 @@ public class CandidateReviewTests(ITestOutputHelper output) : PostgresScenario
 {
     private sealed class CompletedRunner : IAgentRunner
     {
-        public AttemptOutcome Run(RegisteredAttempt attempt) => AttemptOutcome.Completed;
+        public AttemptOutcome Run(RegisteredAttempt attempt, MockBillingRoute route) => AttemptOutcome.Completed;
     }
 
     private ServiceProvider OpenServices()

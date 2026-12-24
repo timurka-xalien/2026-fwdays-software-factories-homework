@@ -7,6 +7,7 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
 {
     internal const string Schema = "workflow";
 
+    internal DbSet<AuthorizationCheck> AuthorizationChecks => Set<AuthorizationCheck>();
     internal DbSet<WorkflowTask> Tasks => Set<WorkflowTask>();
 
     // All writers serialize on the same task before reading its current checkpoint.
@@ -41,13 +42,15 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
         question.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         question.Property(x => x.TaskId).HasColumnName("task_id");
         question.Property(x => x.AfterAttempt).HasColumnName("after_attempt");
+        question.Property(x => x.Sequence).HasColumnName("sequence");
+        question.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>();
         question.Property(x => x.Prompt).HasColumnName("prompt");
-        question.HasIndex(x => new { x.TaskId, x.AfterAttempt }).IsUnique();
+        question.HasIndex(x => new { x.TaskId, x.Sequence }).IsUnique();
         task.HasMany(x => x.Questions).WithOne().HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Restrict);
 
         var decision = modelBuilder.Entity<Decision>();
         decision.ToTable("human_decisions", table =>
-            table.HasCheckConstraint("known_answer", "answer IN ('Continue', 'Cancel', 'WaitForReset', 'SwitchProvider', 'Stop')"));
+            table.HasCheckConstraint("known_answer", "answer IN ('Continue', 'Cancel', 'WaitForReset', 'SwitchProvider', 'Stop', 'Recheck')"));
         decision.HasKey(x => x.QuestionId);
         decision.Property(x => x.QuestionId).HasColumnName("question_id").ValueGeneratedNever();
         decision.Property(x => x.Answer).HasColumnName("answer").HasConversion<string>();
@@ -55,6 +58,19 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
         decision.Property(x => x.AnsweredAt).HasColumnName("answered_at").HasDefaultValueSql("statement_timestamp()");
         question.HasOne(x => x.Decision).WithOne().HasForeignKey<Decision>(x => x.QuestionId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        var check = modelBuilder.Entity<AuthorizationCheck>();
+        check.ToTable("authorization_checks");
+        check.HasKey(x => x.Id);
+        check.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        check.Property(x => x.RequestId).HasColumnName("request_id");
+        check.Property(x => x.AttemptId).HasColumnName("attempt_id");
+        check.Property(x => x.ConfigurationVersionId).HasColumnName("configuration_version_id");
+        check.Property(x => x.Subscription).HasColumnName("subscription").HasConversion<string>();
+        check.Property(x => x.Stage).HasColumnName("stage").HasConversion<string>();
+        check.Property(x => x.Result).HasColumnName("result").HasConversion<string>();
+        check.Property(x => x.CheckedAt).HasColumnName("checked_at").HasDefaultValueSql("clock_timestamp()");
+        check.HasOne<Continuation>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
 
         var continuation = modelBuilder.Entity<Continuation>();
         continuation.ToTable("continuations");

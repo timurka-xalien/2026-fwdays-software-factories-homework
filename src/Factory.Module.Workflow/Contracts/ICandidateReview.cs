@@ -7,5 +7,6 @@ public interface ICandidateReview
 {
     Task<string> CaptureAsync(LocalRepository repository, Guid taskId, Guid attemptId,
         CancellationToken token = default);
+    Task CheckRecoveredAsync(CancellationToken token = default);
     Task CheckAsync(LocalRepository repository, Guid taskId, CancellationToken token = default);
 }

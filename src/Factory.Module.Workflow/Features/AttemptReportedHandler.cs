@@ -6,7 +6,7 @@ using Factory.Module.Workflow.Persistence;
 
 namespace Factory.Module.Workflow.Features;
 
-internal sealed class AttemptReportedHandler(IProjectRegistry projects)
+internal sealed class AttemptReportedHandler(IProjectRegistry projects, ICliRehearsal cli)
     : IEventHandler<AttemptReported, WorkflowDbContext>
 {
     public async Task HandleAsync(WorkflowDbContext db, AttemptReported message, EventEnvelope envelope,
@@ -39,6 +39,31 @@ internal sealed class AttemptReportedHandler(IProjectRegistry projects)
 
         switch (message.Outcome)
         {
+            case AttemptOutcome.Completed when message.ExpectsCandidate:
+            case AttemptOutcome.Interrupted:
+                var recovery = await cli.FindReconciledAsync(taskId, attemptId, cancellationToken);
+                if (recovery?.CandidateSha is { } sha)
+                {
+                    // Persist the request with the Inbox claim. A restart must never recapture a moving branch.
+                    work.Reaction = Reaction.VerifyRecovered;
+                    work.CandidateSha = sha;
+                    work.VerificationVersionId = current.VersionId;
+                    task.Status = WorkflowStatus.AwaitingVerification;
+                    break;
+                }
+                if (recovery != null)
+                {
+                    work.Reaction = Reaction.Retry;
+                    task.Schedule(work.Subscription);
+                    break;
+                }
+
+                var completed = message.Outcome == AttemptOutcome.Completed;
+                work.Reaction = completed ? Reaction.ReviewCandidate : Reaction.ReviewInterruption;
+                task.Ask(QuestionKind.Recovery, completed
+                    ? "The CLI completed but the factory could not confirm its changes. Inspect the attempt. Stop this task?"
+                    : "Execution was interrupted. Inspect process ownership and workspace changes. Stop this task?", work.Number);
+                break;
             case AttemptOutcome.Completed:
                 work.Reaction = Reaction.MockCompleted;
                 task.Status = WorkflowStatus.MockCompleted;
@@ -74,12 +99,7 @@ internal sealed class AttemptReportedHandler(IProjectRegistry projects)
             default:
                 // A switch policy alone grants no permission to share work with another provider.
                 work.Reaction = Reaction.AskHuman;
-                task.Questions.Add(new Question
-                {
-                    AfterAttempt = work.Number,
-                    Prompt = "Subscription quota exhausted. How should this task proceed?"
-                });
-                task.Status = WorkflowStatus.WaitingForHuman;
+                task.Ask(QuestionKind.Quota, "Subscription quota exhausted. How should this task proceed?", work.Number);
                 break;
         }
     }

@@ -35,7 +35,7 @@ public abstract class PostgresScenario : IAsyncLifetime
         await create.ExecuteNonQueryAsync();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask; // The rehearsal removes the entire cluster.
+    public virtual Task DisposeAsync() => Task.CompletedTask; // The rehearsal removes the entire cluster.
 
     protected async Task ExecuteAsync(string sql)
     {

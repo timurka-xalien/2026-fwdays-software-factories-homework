@@ -107,12 +107,12 @@ Continue grants no provider, spending or merge permissions. Step 7 moves questio
 Three identities protect different operations. The **question ID** binds an answer to a particular pause. The **request ID** identifies one registration across retries. The **message ID** identifies a delivery. For a human-triggered continuation the question ID doubles as the request ID. Automatic continuations get fresh request IDs. PostgreSQL separately enforces a unique attempt number per task in both modules.
 
 1. [Workflow](../src/Factory.Module.Workflow/Features/ContinuationDispatcher.cs) locks a ready task and asks Execution whether its request already exists. If it does, Workflow records the original attempt ID and version. Applying today's limit to yesterday's successful registration could otherwise hide an attempt that already ran.
-2. For new work, Workflow reads current settings. It records the version used for dispatch, including on a denial. The mock counts each registration against the limit, including quota exhaustion. It blocks API mode, a revoked secondary subscription or a request above the limit. Archival blocks new work with no current version available.
+2. For new work, Workflow reads current settings. It records the version used for dispatch, including on a denial. The mock counts each registration against the limit, including quota exhaustion. A failed check before registration consumes no attempt. It blocks a revoked secondary subscription or a request above the limit. Step 9c adds a separate API-key path for explicit API mode. Archival blocks new work with no current version available.
 3. [Execution](../src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) commits the registration independently and returns its identity. Repeating the same request returns the same identity. Different details under that ID are rejected. Workflow records the acknowledgement and waits for an outcome.
 4. The [mock processor](../src/Factory.Module.Execution/Features/StartAttempt/MockAttemptProcessor.cs) locks a pending attempt, runs the pure simulation and commits its outcome, Outbox and EventLog together. A failed commit leaves that registration pending. A real external process cannot be rolled back this way.
 5. The [Workflow subscriber](../src/Factory.Module.Workflow/Features/AttemptReportedHandler.cs) matches task, project, request, attempt and dispatch version. An early outcome rolls back the Inbox claim until registration recovery catches up. The saved reaction prevents a second message about that attempt from acting again. Current settings at delivery explain the reaction. A failed simulation queues a retry for a fresh dispatch check. `MockCompleted` ends the simulation without approving a candidate.
 
-The mock worker is opt-in. The database poll and row lock are sufficient for small synthetic runs. A registration represents an authorized mock attempt. The processor completes that existing registration using its recorded inputs. Live execution still needs provider authorization, billing preflight, process ownership and reconciliation before launch or retry.
+The mock worker is opt-in. The database poll and row lock are sufficient for small synthetic runs. A registration reserves an attempt number. Step 9c checks current authorization again before running it. Live execution still needs a trusted account probe, process ownership and reconciliation before launch or retry.
 
 ### Factory.Module.Execution
 
@@ -137,11 +137,123 @@ The initial process chain is `Factory.Api` → coding agent CLI. Execution and i
 3. Execution reads new records incrementally. The adapter interprets provider output. Execution validates the outcome before recording it in PostgreSQL and staging its own events. A line written by a CLI cannot authorize a workflow transition.
 4. After an interruption, reconcile the process, files, checkpoint, Git state and remote effects before continuing. A new attempt uses fresh files and current settings. Preserve the previous attempt's artifacts.
 
-#### Local Windows restart behavior
+#### Local restart behavior
 
 Agents may keep running while the controller is offline. Execution stores the PID, OS process creation time, executable path and any deadline with each attempt. The controller enforces deadlines while running and again at startup. Timeout enforcement can be late during downtime. The initial local version has no independent watchdog.
 
 On startup, reconcile unfinished attempts before scheduling replacements. Resume file monitoring for a verified live agent or request a stop if overdue. Leave unrelated processes untouched. If ownership is uncertain, Workflow pauses the task for human review. See the [local restart policy and proposed test](run-history.md#agreed-local-restart-policy).
+
+#### Step 9 offline CLI rehearsal
+
+The owner selected line-delimited `stream-json` for the offline rehearsal. The [adapter](../src/Factory.Module.Execution/Features/Cli/ClaudeAdapter.cs) uses the [Claude Code print and output flags](https://code.claude.com/docs/en/cli-reference) with a fixed synthetic prompt. Its executable is always the test project's local stand-in. The adapter understands just the fixture's messages. The test never invokes Claude or reads provider credentials.
+
+1. Workflow dispatches a normal synthetic registration. The harness explicitly selects the [CLI rehearsal](../src/Factory.Module.Execution/Contracts/ICliRehearsal.cs) for that ID with the mock worker off. Both processors lock the same attempt. Committing a `Starting` row in `execution.cli_runs` prevents another claim, including a pure mock.
+2. Only the original caller may create the process. A second transaction protects launch and identity capture. If it rolls back after process creation, the original claim still exists. Recovery can see `Starting` but cannot safely infer whether a process started. It requests a review.
+3. The [Windows launcher](../src/Factory.Module.Execution/Features/Cli/WindowsAgent.cs) creates a detached process with a [handle list and child-process restriction](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute). It supplies direct file handles and an explicit environment containing only SystemRoot and the synthetic billing route. The original inspection and in-process candidate modes need no descendants. This limit would prevent a real agent from starting Git. Same-user files and network access remain unprotected.
+4. Execution releases the lock between observations. On restart the [opt-in worker](../src/Factory.Api/CliRecoveryWorker.cs) scans unfinished runs and monitors them in separate scopes. It reopens each PID, checks the OS start stamp and image path against the saved identity and the fixed fixture path, and uses that handle for exit and deadline checks. The [checkpoint](run-history.md#offline-cli-checkpoint) explains record boundaries.
+5. The final observation, attempt outcome, Outbox and EventLog commit together. In inspection mode, a successful result, exit zero and unchanged branch and SHA lead to `MockCompleted`. An interrupted inspection on an active project opens a recovery question. Only Stop is supported in this slice. It ends the task without signalling a possible unrelated writer. No answer can launch a replacement while external effects remain unresolved.
+
+In the original inspection mode the stand-in has no remote or commit behavior. Reconciliation of real tools, uncommitted changes, pushed commits, PRs and billing remains ahead. The production adapter must check effective authentication independently of the output format. A CLI cost estimate alone cannot establish which credential was used.
+
+#### Step 9b interrupted candidates
+
+When the harness calls `RunCandidateAsync`, [Execution](../src/Factory.Module.Execution/Features/Cli/CliRehearsal.cs) records that the attempt may produce a commit. The original inspection mode has a null recovery field. Candidate mode starts with a local repository without remotes and no staged changes. The stand-in writes the two Step 8 source files and commits in-process, with the original no-child policy still active. A deliberate interruption leaves no result event from the CLI.
+
+After the writer is gone, Execution checks the task worktree and the [agreed ownership rule](run-history.md#interrupted-candidate-evidence). It saves the reconciliation outcome and any attributed SHA with the interrupted attempt, Outbox and history. Workflow reads that durable result by task and attempt ID. It never substitutes the branch tip seen at event delivery. Uncertain ownership follows the existing human checkpoint. A known absence of new commits permits ordinary retry evaluation.
+
+For a candidate, [Workflow](../src/Factory.Module.Workflow/Features/AttemptReportedHandler.cs) commits the pinned SHA, settings version and `VerifyRecovered` reaction with the Inbox claim. This continuation is the pending verification request. An opt-in [worker](../src/Factory.Api/RecoveredCandidateWorker.cs) polls separately from the startup process scan. This covers a controller crash between recording the request and running the check, and events that arrive after startup.
+
+[Candidate review](../src/Factory.Module.Workflow/Features/CandidateReview.cs) holds a PostgreSQL session advisory lock for the attempt across the independent check. Competing recovery polls skip a busy attempt. No database transaction stays open across the build. Once a report exists, recovery leaves verdict delivery to the Outbox. A crash before report commit can repeat the build and leave unreferenced evidence. Only one committed report per attempt can drive Workflow. The original explicit Step 8 entry point cannot redirect a recovered check to another repository.
+
+This applies only to the trusted fixture. A real agent can leave other writers, change Git configuration or create a remote PR. Those effects require separate reconciliation before enabling the same decision for a live provider.
+
+#### Step 9c provider authorization
+
+The owner chose mutually exclusive subscription and API-key authentication. Supplying the selected API key authorizes paid use in API mode. No additional spending flag is required. A project asking for subscription billing cannot switch to API authentication because a key happens to be present.
+
+[Workflow](../src/Factory.Module.Workflow/Features/ProviderAuthorization.cs) reads current project settings and asks the [synthetic probe](../src/Factory.Module.Execution/Contracts/IMockBillingProbe.cs) for the chosen provider slot. The probe distinguishes configured methods from the effective login. This distinction matters because [Claude Code authentication](https://code.claude.com/docs/en/authentication) documents how an environment API key can take precedence in print mode. Configuring both methods is a configuration error regardless of the active login.
+
+The fixture models two exclusive routes.
+
+- **Subscription.** Require the selected subscription, a matching login and no API key. As of Step 9d, the owner manages [usage credits](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans), overages and automatic reload. The account probe has no fields for these controls. A chargeable subscription remains eligible. Unknown login or credential presence still pauses the task.
+- **API.** Require explicit API mode, only the supplied key and a matching effective login. The synthetic API route does not go through the subscription quota scenario. The fixture records the route, never a credential.
+
+[Dispatch](../src/Factory.Module.Workflow/Features/ContinuationDispatcher.cs) first reconciles lost registration replies. It checks new requests before reserving an attempt number. Execution owns the `IAttemptLaunchGate` contract. Workflow implements it so the mock processor and CLI can ask for a fresh decision without referencing Projects or changing task state. Execution holds the attempt lock during this call. Workflow checks that task, request, number, provider slot and registration still match. It commits the [check](run-history.md#provider-authorization-evidence) before the mock runs or the CLI launch claim is written. The decision does not prove a process started. A rollback of the later execution transaction requires another check.
+
+Recheck restores the same pending operation. Before registration this means `Ready`. After registration it means `AwaitingOutcome` with the same attempt ID. The mock poller can pick it up again. The CLI harness must repeat its explicit start call. A stopped or still-paused task rejects launch. Reattaching to a surviving process and verifying an existing commit cannot start new agent work and need no new billing grant.
+
+The default probe represents synthetic accounts with a single subscription login. Tests replace it to simulate other states. The probe has no live credential input. Its local read is short enough for the task lock. A real integration still needs to establish the effective credential method at launch, address changes between observation and process creation, and handle provider I/O outside long-running transactions.
+
+#### Step 9d Claude Code preflight
+
+The standalone [command](../README.md#inspect-claude-code-login) asks Execution for a read-only [report](../src/Factory.Module.Execution/Contracts/IClaudePreflight.cs). It exits before starting the web server, polling tasks or opening a database. Only the explicit command runs the installed CLI. There is no scheduled probe, HTTP route or model request.
+
+The preflight separates three concerns.
+
+1. **Default profile.** [Execution](../src/Factory.Module.Execution/Features/Cli/ClaudePreflight.cs) uses the native Windows or Linux executable at a fixed path and an empty temporary working directory. It allows user settings and excludes project and local settings. The child receives only profile, system and temporary directory variables and a flag to [suppress optional traffic](https://code.claude.com/docs/en/env-vars). Trust in the local binary, user settings and applicable managed policy is assumed.
+2. **Credential inputs.** [The interpreter](../src/Factory.Module.Execution/Features/Cli/ClaudeStatus.cs) compares the profile with the presence of known parent credential and override variables. For example, a saved Claude login and a shell API key conflict even if [print mode](https://code.claude.com/docs/en/authentication) would silently select the key. A different configuration directory makes the baseline inconclusive. This is a partial conflict detector. The absence of a conflict cannot prove that a helper, managed setting or other credential source will leave a future launch unchanged.
+3. **Billing.** The documented [status command](https://code.claude.com/docs/en/cli-reference) reports authentication. The tested version provided no authoritative state for [usage credits and automatic reload](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans). The owner chose to leave these decisions at the provider. The factory ignores any such fields. If the provider continues on credits, the factory receives no quota interruption to handle. A real quota refusal still enters the configured quota policy.
+
+The diagnostic has no selected project or account binding and cannot satisfy the Workflow launch gate. Its report cannot become a mock authorization. For a future API run, supplying the sole selected key in API mode already grants spending approval. Establishing which credentials the process would actually use remains necessary.
+
+#### Step 9e owner-selected accounts
+
+The owner chooses which provider account to use. The factory never captures an account ID, pins a reservation to an identity or compares users across launches. A different user under the same billing method causes no pause. The owner is responsible for which account receives project data and charges.
+
+The synthetic `Primary` and `Secondary` slots select the configured provider for the quota exercise. The [launch gate](../src/Factory.Module.Workflow/Features/ProviderAuthorization.cs) checks the current project mode and credential method for the requested slot. A report for a different slot cannot establish the method for this one. Subscription and API-key authentication remain mutually exclusive.
+
+The [Windows launcher](../src/Factory.Module.Execution/Features/Cli/WindowsAgent.cs) supplies the authorized method in `FACTORY_MOCK_ROUTE` and retains `SystemRoot`. The [stand-in](../tests/Factory.ClaudeStandIn/Program.cs) reports that method in its first complete record. The test can observe the route without accessing any credentials. Recovery continues to check the operating system process identity, task workspace and Git evidence independently of provider login.
+
+#### Step 9f surviving tools
+
+The owner chose to let an identified tool finish within the original attempt deadline. A CLI exit alone cannot establish that the worktree is idle. Only [the delegated rehearsal](../README.md#check-a-surviving-tool) changes the original child restriction. It exercises one trusted, local writer and no remote.
+
+1. **Claim.** [Execution](../src/Factory.Module.Execution/Features/Cli/CliRehearsal.cs) persists `ToolPending` before launch. The [launcher](../src/Factory.Module.Execution/Features/Cli/WindowsAgent.cs) creates a named Windows [job object](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) for this attempt and assigns it at process creation using [the job-list attribute](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute). A name collision fails launch. The fixture inherits a query-only job handle alongside its three file handles. No kill-on-close flag is used.
+2. **Identify.** The stand-in starts one [detached writer](../tests/Factory.ClaudeStandIn/FixtureWriter.cs) from its own image. Its first complete record binds the writer PID and creation time to the attempt. The parser checkpoints these fields together with the byte offset. The writer holds the inherited job handle through controller downtime.
+3. **Wait.** After CLI exit, a live writer must be the sole active member of the expected job, with matching creation time and executable path. Execution commits `WaitingForTool`, releases its row lock and polls again. Startup scans include this state. No outcome is published while waiting. The same open process handle is used for any deadline stop. Unknown identity leaves the process alone.
+4. **Reconcile.** When the recorded writer is gone and the job has no active member or no longer exists, apply the [existing Git rule](#step-9b-interrupted-candidates). A confirmed deadline stop also requires an empty job. An uncertain observation leads to a recovery question. An interrupted attempt can yield a valid commit even if the CLI exit code was lost.
+
+The writer does not start other tools. The fixture's output alone is never permission to kill a process. Same-user file access, concurrent unrelated writers, detached services, untrusted output and remote effects require separate controls. A process group by itself cannot establish repository ownership.
+
+#### Linux execution and recovery
+
+The [Linux launcher](../src/Factory.Module.Execution/Features/Cli/LinuxSpawn.cs) uses glibc [posix_spawn](https://man7.org/linux/man-pages/man3/posix_spawn.3.html) to create a fresh session with the CLI as leader. It sets the working directory and connects all three files before the executable starts. The only environment entry is `FACTORY_MOCK_ROUTE`. The apphost and login diagnostic use extensionless filenames. The optional diagnostic receives HOME and the traffic suppression flag.
+
+The [Linux monitor](../src/Factory.Module.Execution/Features/Cli/LinuxAgent.cs) opens a [pidfd](https://man7.org/linux/man-pages/man2/pidfd_open.2.html) and compares the case-sensitive image path and [start ticks since boot](https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html). The existing creation columns store this native stamp on Linux and FILETIME on Windows. The private attempt directory records the boot ID and PID namespace. A different or unreadable scope prevents reuse of a saved PID. Deadline enforcement uses the [same descriptor](https://man7.org/linux/man-pages/man2/pidfd_send_signal.2.html) and confirms exit.
+
+The [session check](../src/Factory.Module.Execution/Features/Cli/LinuxSession.cs) verifies the surviving writer's session, exact writer arguments, start stamp and executable and looks for additional live session members. A changed scope, extra member or mismatch pauses recovery. Inspection and candidate modes also require an empty session before releasing work. The Linux check assumes a trusted fixture, visible procfs and no escaping descendants. Windows enforces its original child policy at creation. Neither fixture is an isolation boundary for a live agent.
+
+After controller death, the new Linux process can observe termination but cannot [wait for a non-child's exit status](https://man7.org/linux/man-pages/man2/waitpid.2.html). The read-only rehearsal records `ExitUnknown` even with a complete result. Candidate and tool modes can still independently verify an attributable commit after the session empties. The [Docker test](../README.md#run-the-linux-rehearsal-in-docker) kills the controller inside a running container. Whole-container replacement and persistent storage need separate deployment tests.
+
+#### Step 9g interrupted pushes
+
+The explicit `RunPushAsync` rehearsal permits one [fixture remote](../src/Factory.Module.Execution/Features/Cli/FixtureRemote.cs). Both fetch and push must point to the bare `remote.git` under the trusted temporary root. The assigned branch is `refs/heads/factory/<taskId>`. Candidate and tool rehearsals still reject configured remotes. The stand-in uses one non-force refspec and no child process.
+
+Before launch, Execution requires the remote branch to be absent or equal to the local start A. It saves the remote baseline with the launch claim. A mismatch rejects the call before starting a writer. After an interruption, confirm that the writer is gone, inspect the assigned local branch and read the bare repository directly. A stale local tracking ref or CLI output cannot settle a remote effect. Require the [same direct child and attempt marker](#step-9b-interrupted-candidates) even when the remote has the local SHA.
+
+The owner chose to verify an eligible B locally when the remote remains at its baseline. [Publication evidence](run-history.md#interrupted-push-evidence) and the interrupted outcome commit with the original event. Workflow pins B for the existing checker. A changed destination, unexpected remote movement or failed inspection leaves recovery uncertain and the task waiting for review. Recovery has no push operation.
+
+The database transaction cannot freeze Git refs. Each observation describes a point in time. Recheck the intended remote and exact SHA before a later PR or merge action. This trusted local rehearsal covers neither remote service identity nor concurrent changes by untrusted writers.
+
+#### Step 9h draft PR recovery
+
+Only `RunDraftAsync` opts into the [local PR fixture](../tests/Factory.ClaudeStandIn/FixturePullRequests.cs). It extends the push rehearsal. The agent publishes a commit and opens or updates the draft before reporting a result. The service stores its response independently of PostgreSQL. The test can kill the controller after the response changes while the launch claim still says `Pending`.
+
+Before launch, Execution finds the most recent draft number recorded for the task across attempts. It checks the repository root, remote tip and [current draft identity](../src/Factory.Module.Execution/Features/Cli/FixtureDrafts.cs). A conflict rejects the explicit launch call. The claim saves the starting number and the adapter passes that number to the writer. If a known draft disappears after the check, the writer cannot replace it.
+
+On restart, first reconcile writer ownership, local provenance and the actual Git branch as in Step 9g. Read one complete task-scoped query response. Require one open draft for this fixture repository, the exact task head, base `refs/heads/main`, the observed remote SHA and any known number. Multiple entries, a changed identity or a missing known draft require review. The owner chose to verify an eligible commit when the first query returns a valid empty list. Record the draft as unconfirmed. Failed reads never establish absence.
+
+The recovery path only reads the service. It commits [draft evidence](run-history.md#draft-pr-evidence), the interrupted outcome and the staged event together. A failed check can lead to another authorized attempt on the same draft. Verification evidence stays attached to each candidate SHA. No PR transition or merge follows from a pass.
+
+The fixture uses a single trusted writer and a complete response file per task. It does not simulate concurrent hosted writes, pagination, authentication, provider visibility delays or branch protection. A live adapter needs a fresh identity and SHA check before any later remote action.
+
+#### Step 9i completed writers
+
+Execution records two independent facts. A clean stream and observed exit zero establish `Completed`. The [Git reconciliation](../src/Factory.Module.Execution/Features/Cli/CliRehearsal.cs) establishes which commit, if any, the writer produced. Execution saves both observations before publishing the outcome. The writer can report success without producing an eligible commit.
+
+The optional `AttemptReported.ExpectsCandidate` flag comes from the launch mode. It defaults to false for older events, pure simulations and inspections. A completed writer always enters the same reconciliation path as an interrupted attempt. This keeps a missing or ambiguous observation from falling through to `MockCompleted`. A confirmed unchanged HEAD permits retry evaluation. Uncertain changes pause the task with the CLI outcome intact.
+
+The existing `VerifyRecovered` reaction means the SHA came from Execution's durable observation. Both outcomes reuse the [Step 9b worker](#step-9b-interrupted-candidates), lock and evidence checks. Only the matching independent verdict can advance the task to `Verified`. The [two-attempt rehearsal](../README.md#check-a-completed-writer) explicitly launches the repair after Workflow authorizes registration.
 
 ### Factory.Module.Verification
 
@@ -163,7 +275,7 @@ The owner selected a factory-owned build and exact output check for the rehearsa
 2. An explicit `CheckAsync` resumes from the database, including in a fresh service provider. [Verification](../src/Factory.Module.Verification/Features/CandidateVerifier.cs) creates a detached worktree at the saved SHA, checks its identity and cleanliness before and after the run, and saves [evidence](run-history.md#step-8-verification-evidence). Git, build and run happen outside database transactions.
 3. [Workflow's subscriber](../src/Factory.Module.Workflow/Features/CandidateCheckedHandler.cs) matches the pending attempt, SHA, configuration and report to the event, then reads current project settings and checks evidence integrity. A pass sets `Verified` for the recorded commit. A failure schedules work for the usual dispatch checks. Inconclusive results or lost evidence put the task in `NeedsReview`. An inactive project blocks progress. Neither a merge nor another model call follows from a pass.
 
-These are explicit in-process rehearsal calls. The registered project has no repository binding or configurable checker yet. The caller supplies the controlled repository. There is one automatic report per attempt. Deliberate rechecks, a review resolution command, unattended dispatch and live CLI recovery remain future work.
+These are explicit in-process rehearsal calls. The registered project has no repository binding or configurable checker yet. The caller supplies the controlled repository. There is one automatic report per attempt. Step 9b adds automatic checks for interrupted synthetic candidates. Deliberate rechecks, a review resolution command and live CLI recovery remain future work.
 
 ## Agreed database boundaries
 

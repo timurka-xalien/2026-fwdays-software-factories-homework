@@ -72,6 +72,36 @@ Record a reference to the version used at task start, for every execution attemp
 
 For a lost registration acknowledgement, follow the request ID from the continuation to the attempt and the event's causation ID. The test recovered the original v1 registration after an edit and applied the v2 Stop policy to its quota outcome. The dispatch and reaction version IDs explain those two decisions independently.
 
+## Provider authorization evidence
+
+[Run the billing rehearsal](../README.md#check-provider-authorization). In `workflow.authorization_checks`, each row records a request, selected mock provider slot, registration or launch stage, current configuration version if available, decision and time. A launch row also identifies the reserved attempt. No key, account identifier, provider error text or full response is stored. An allowed check is evidence of permission at that instant. It cannot be replayed as a future grant.
+
+For a configuration or credential pause, the question ID is the check ID. The human decision records the version in force at the answer. The next check reads current settings again. A pre-registration failure consumes no attempt. A launch failure after registration keeps the existing number. Stop closes the task. A reserved attempt may remain without an outcome because no runner started.
+
+```sql
+SELECT c.task_id, c.number, a.stage, a.subscription, a.result, a.checked_at,
+       a.configuration_version_id, a.attempt_id, q.kind, q.sequence, d.answer
+FROM workflow.authorization_checks a
+JOIN workflow.continuations c ON c.request_id = a.request_id
+LEFT JOIN workflow.questions q ON q.id = a.id
+LEFT JOIN workflow.human_decisions d ON d.question_id = q.id
+ORDER BY c.task_id, c.number, a.checked_at, a.id;
+```
+
+In the CLI test, expect `Subscription` at registration, `ConflictingCredentials` before launch, then a fresh `Subscription` check after the second credential is removed. The first denied launch leaves no process files. A successful retry uses the original reservation. A later quota question has its own sequence number even if several earlier checks concerned that same attempt.
+
+Step 9d retains the earlier `IncludedOnly`, `PaidCredits`, `PaidOverage` and `AutomaticPurchases` result names for reading historical records. New subscription checks record the authentication route only. They make no claim about charges. A previously paused task still needs a fresh Recheck or Stop.
+
+The [launch environment](../README.md#check-launch-environment) carries the mock billing method and, on Windows, SystemRoot. The fixture records the method in the request file and reports it in stdout. The owner selects the account. A change of user does not generate an audit event, invalidate a reservation or prevent recovery.
+
+## Claude profile evidence
+
+The [Step 9d diagnostic](../README.md#inspect-claude-code-login) makes no task, reservation or authorization row. It has no prompt, worktree, output file or resumable session. A short-lived pipe is sufficient because an interrupted check can be repeated without rerunning agent work.
+
+Execution caps status output at 64 KiB, drains stderr without saving it and sets a ten-second process deadline. It rejects malformed or duplicate JSON fields, inconsistent login and exit status, and expired logins. The controller returns fixed categories only. Keep the raw status JSON, identity, configuration paths and any provider errors out of the proof pack.
+
+With Claude Code 2.1.327 on Windows, the factory returned a supported profile category and exited with code 0. An extra argument exited with code 2. These observations establish no authority to run a task. A future launch needs current evidence of the configured credential method.
+
 ## VPS agent isolation
 
 The current choice is to run agent processes under restricted Linux users. The controller and dashboard can still use Docker. Candidate execution and trusted checks should have separate identities. A trusted collector outside agent control should persist the evidence.
@@ -92,9 +122,22 @@ Execution launches the CLI directly and monitors separate output files for each 
 
 Keep raw CLI output separate from controller-confirmed workflow events. A log can help reconstruct intent even when it lacks a final record. For example, after a crash between creating a draft PR and logging its number, check the remote before retrying.
 
+### Offline CLI checkpoint
+
+Run the [Windows and Linux experiment](../README.md#check-cli-recovery). Follow the attempt ID from `execution.attempts` to `execution.cli_runs` and the matching `AttemptReported` event. The private fixture root holds `attempts/<id>/request.json`, empty stdin, stdout and stderr alongside the Git worktrees. PostgreSQL keeps the root, starting SHA, deadline, PID, native creation time as a 64-bit integer, executable path, state, exit code if observed and parser progress. Raw lines stay out of the database.
+
+| Point in the experiment | Durable observation |
+| --- | --- |
+| The controller reads the first line and a fragment | One record. The byte offset is immediately after the first LF. |
+| The controller is killed and the CLI finishes the second line | The file grows independently. The database still records one line. |
+| A new controller identifies the original writer | The reader resumes at that offset, including the fragment, and advances to two lines. |
+| The fixture writes the result and exits | Three complete records and one outcome. Windows observes exit zero in the restart test. Linux records `ExitUnknown` because the restarted controller cannot collect the exit code. Verification has issued no verdict. |
+
+The reader limits the entire synthetic stdout to 1 MiB. A shortened file, invalid record, overflow or incomplete final line sets a gap flag. This assumes append-only output and cannot detect same-length edits. It does not impose a disk quota. A missing process can leave a complete result without proof of a successful exit. The controller records `ExitUnknown` and pauses. A matching live process past its deadline can produce `TimedOut`. The two histories lead to the same review checkpoint for different reasons.
+
 ### Agreed local restart policy
 
-For the first Windows version, allow agents to continue during controller downtime. The controller enforces deadlines while online and checks them again at startup. We accept delayed enforcement and will run without a separate watchdog. If the controller stays offline, an agent can keep changing files and consuming its permitted subscription allowance past the deadline. Revisit this trade-off before unattended VPS deployment.
+For the local Windows and Linux rehearsals, allow agents to continue during controller downtime. The controller enforces deadlines while online and checks them again at startup. We accept delayed enforcement and will run without a separate watchdog. If the controller stays offline, an agent can keep changing files and consuming quota or incurring charges under the owner's provider settings past the deadline. Revisit this trade-off before unattended VPS deployment.
 
 1. Record the attempt as starting before launch. Immediately after launch, record the actual agent PID, OS-reported process creation time at native precision, executable path and any configured deadline. Keep the process creation time distinct from the database timestamp for the attempt.
 2. Before dispatching replacements on startup, reconcile unfinished attempts. Open the recorded PID and compare the [creation time](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes) and [executable path](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-queryfullprocessimagenamew). Use the same [process handle](https://learn.microsoft.com/en-us/windows/win32/procthread/process-handles-and-identifiers) for checks and any stop request.
@@ -103,6 +146,35 @@ For the first Windows version, allow agents to continue during controller downti
 5. If identity or workspace ownership is unclear, use `AskHuman` for that task and block replacement attempts. This includes a crash after launch but before the PID was saved. Other tasks can proceed.
 
 **Proposed test.** Launch a mock CLI that writes to a file, restart the controller and verify monitoring resumes without another launch. Repeat with an expired deadline and then with an unrelated process's PID and a mismatched creation time. Confirm the unrelated process is untouched and uncertain ownership blocks a replacement.
+
+### Surviving tool evidence
+
+In the [delegated rehearsal](../README.md#check-a-surviving-tool), the CLI starts a writer and exits before it finishes. The owner chose to preserve the original deadline. For example, a generator still writing seven minutes into a ten-minute attempt has three minutes left, including controller downtime.
+
+The [migration](../src/Factory.Module.Execution/Persistence/Migrations/20261224083905_ToolIdentity.cs) adds nullable tool PID and native creation time. The CLI and this fixture's writer use the same fixed executable. Older modes have no delegated writer. Windows blocks children and Linux checks for remaining members of the original session.
+
+```sql
+SELECT a.task_id, r.attempt_id, r.pid, r.exit_code, r.tool_pid, r.tool_creation_file_time,
+       r.deadline, r.state, r.recovery, r.recovered_sha, a.outcome
+FROM execution.cli_runs r
+JOIN execution.attempts a ON a.id = r.attempt_id
+WHERE r.tool_pid IS NOT NULL OR r.recovery = 'ToolPending' OR r.state = 'ToolUncertain';
+```
+
+| Observed state | Consequence |
+| --- | --- |
+| `WaitingForTool` | The CLI has exited. The live writer owns the checkout until it exits or the deadline is enforced. Outcome remains null. |
+| `ToolExited` | No writer remains. Reconcile the branch and independently verify an attributable candidate. |
+| `ToolTimedOut` | The controller confirmed the overdue writer stopped and the job or session is empty. Preserve any edits and check for a commit before considering a retry. |
+| `ToolUncertain` | The controller cannot confirm ownership or exit. No automated replacement or verification follows. |
+
+On Linux, `linux-scope` records the boot ID and PID namespace in the private logs. Creation stamps use native start ticks. A session with a live writer remains reserved even after the original controller and CLI exit. See [Linux recovery](architecture.md#linux-execution-and-recovery).
+
+The Windows job can retain an exited CLI process object. In the first restart test the PID still opened, but querying its image path failed. For an already signalled CLI handle in this mode, check its creation time against the saved PID and timestamp and check the recorded image against the fixed fixture. This observation allows only a separate writer check. A live process still requires an OS-reported image match before a stop.
+
+If the job disappears or the writer's executable path becomes unreadable during an exit, the monitor can wait up to 200 ms on the same handle for exit confirmation. It checks the job again if open. This short observation grants no extension to the writer's deadline. A confirmed mismatch still pauses the task.
+
+The CLI exit code and the writer's final state have different meanings. A missing CLI exit code stays unknown. The attempt remains interrupted even when its late commit passes. A recovery monitor does not hold a database lock between polls.
 
 ### Agreed recovery of candidate commits
 
@@ -118,6 +190,58 @@ For a task eligible to continue, identify any new candidate commit attributable 
 | No new candidate | Preserve the worktree and evaluate the retry policy. |
 
 **Proposed test.** Have a mock agent commit a correct KBD-01 implementation and exit without reporting completion. Restart the controller twice. Check that the attempt remains interrupted, the recorded SHA receives one automatic verification request, and the passing verdict requires no further coding attempt. Repeat with the whole-line defect and check that Workflow evaluates retry eligibility only after the checker rejects the commit.
+
+### Interrupted candidate evidence
+
+[Run the Step 9b rehearsal](../README.md#check-interrupted-candidates). The owner selected one direct child of the recorded starting SHA, on the assigned task branch, with one `Factory-Attempt` trailer matching the attempt ID in compact GUID format. Git checks the complete parent list. A merge, a grandchild or a different attempt ID fails the rule. This is attribution within a controlled fixture. A writer with repository access can forge a trailer.
+
+The decisive sequence is process exit → reconciliation → verification request → report → decision. Trace a single `attempt_id` across these records.
+
+| Record | Evidence |
+| --- | --- |
+| `execution.cli_runs` | Compare `starting_sha`, process state, `recovery` and `recovered_sha`. A lost exit code remains unknown. |
+| `execution.attempts` and `AttemptReported` | The original outcome stays `Interrupted`, even if the code passes. |
+| `workflow.continuations` | `VerifyRecovered` records one request with the pinned candidate and current verification settings version. The verdict version is recorded separately. |
+| `verification.reports` and `CandidateChecked` | The same candidate SHA, independent verdict, requirement and checker versions, evidence reference and digest |
+| `workflow.tasks` and any subsequent continuation | A pass reaches `Verified`. A failed check lets Workflow evaluate a retry. A denied retry has its own settings version and no new attempt ID. |
+
+If the start SHA is unchanged, the fixture can continue in place after retry authorization. If the writer cannot be identified, the remote configuration changes or the commit is ambiguous, there is no automatic retry. Missing verification inputs or inconclusive evidence require review. [Step 9a](#offline-cli-checkpoint) inspection runs have no commit permission and cannot opt themselves into recovery by writing a trailer.
+
+### Interrupted push evidence
+
+[Reproduce Step 9g](../README.md#check-an-interrupted-push) and trace one `attempt_id` through the same records as Step 9b. The `PushEvidence` migration adds three nullable fields to `execution.cli_runs`. Older attempts retain null publication.
+
+- `remote_starting_sha` captures the task branch before launch. A null SHA with `Pending` means the branch was absent.
+- `remote_observed_sha` records the branch read during reconciliation. Interpret a null value together with `publication`. A failed lookup cannot establish absence.
+- `publication` becomes `AtCandidate` if the remote points to eligible B or `Unconfirmed` if it is unchanged and B exists only in the local observation. When neither side advances, `Unchanged` leaves retry evaluation to Workflow. `Unexpected` and `Unknown` require review.
+
+For example, B can pass the build and exact output check while publication stays `Unconfirmed`. A push could have failed or the remote could have moved back to A. The controller can establish the current branch tip, but cannot infer the full sequence of past writes. Even `AtCandidate` proves neither authorship nor the existence of a draft PR.
+
+### Draft PR evidence
+
+[Reproduce Step 9h](../README.md#check-draft-pr-recovery). The `DraftEvidence` migration adds nullable `starting_draft_number`, `draft_number` and `draft` columns to `execution.cli_runs`. Join the run to `execution.attempts` by attempt ID for the task. The fixture derives repository identity from the saved root, the head from the task ID and the base from its fixed main branch.
+
+| Draft observation | Interpretation |
+| --- | --- |
+| Null | Earlier run or a mode with no PR service |
+| `Pending` | Launch claim saved. Recovery has yet to establish the draft outcome. |
+| `AtCandidate` | The saved number identifies one open draft at `remote_observed_sha`, equal to `recovered_sha`. |
+| `Unconfirmed` | No draft was established for the new candidate. An existing number can still refer to the unchanged remote tip. |
+| `Unchanged` | No new local commit or remote movement. Normal retry rules apply. |
+| `Conflict` or `Unknown` | Conflicting identity or insufficient evidence. No automatic verification or retry. |
+
+A draft number identifies a review across several attempts. A verdict applies only to its own SHA. In the repair test, #73 first carries B with a failed report, then C with a passing report. Both attempts remain interrupted. Recovery can replay its observations without creating a second PR.
+
+### Completed writer evidence
+
+[Reproduce Step 9i](../README.md#check-a-completed-writer). In the repair case each `execution.cli_runs` row has three complete records, `saw_success`, no capture gap and exit code zero. Join the attempt to the workflow continuation and verification report by attempt ID. Both rows have `recovery = Candidate` and the same SHA across the run, continuation and report for that attempt.
+
+| Attempt | Execution outcome | Checked SHA | Independent evidence | Workflow decision |
+| --- | --- | --- | --- | --- |
+| First | Completed | B, child of A | Build succeeds, extra newline, Failed / OutputMismatch | Evaluate a retry after verdict delivery |
+| Second | Completed | C, child of B | Build succeeds, exact `ready`, Passed / ExactOutput | Verified for C |
+
+If HEAD stayed at A, the owner chose to preserve edits and evaluate a retry under current policy. `NoCommit` has no candidate SHA or verification report. The test reduces the limit to one before dispatch. The second continuation records `AttemptLimit` without registering another attempt. A wrong attempt marker instead yields `Uncertain` and a review question.
 
 ### Agreed recovery of uncommitted edits
 
