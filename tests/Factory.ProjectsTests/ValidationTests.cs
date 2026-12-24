@@ -18,6 +18,8 @@ public class ValidationTests
         await Assert.ThrowsAsync<ArgumentException>(() =>
             projects.RegisterAsync("Mock", new ProjectSettings(1, (BillingMode)99)));
         await Assert.ThrowsAsync<ArgumentException>(() =>
+            projects.RegisterAsync("Mock", new ProjectSettings(1, Verification: (VerificationProfile)99)));
+        await Assert.ThrowsAsync<ArgumentException>(() =>
             projects.UpdateSettingsAsync(Guid.NewGuid(), Guid.NewGuid(),
                 new ProjectSettings(1, OnQuotaExhaustion: (QuotaPolicy)99)));
     }

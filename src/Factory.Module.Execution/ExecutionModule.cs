@@ -10,6 +10,12 @@ namespace Factory.Module.Execution;
 
 public static class ExecutionModule
 {
+    public static void RequireRehearsalWriter()
+    {
+        if (!File.Exists(ClaudeAdapter.Image))
+            throw new InvalidOperationException("The offline repair requires the test host's Claude stand-in.");
+    }
+
     public static IServiceCollection AddExecution(this IServiceCollection services, string? connectionString)
         => services.AddFactoryDbContext<ExecutionDbContext>(connectionString, ExecutionDbContext.Schema)
             .AddSingleton<IImplementationWorkspace, ImplementationWorkspace>()

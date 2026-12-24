@@ -87,6 +87,8 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
         continuation.Property(x => x.ResetVersionId).HasColumnName("reset_version_id");
         continuation.Property(x => x.CandidateSha).HasColumnName("candidate_sha");
         continuation.Property(x => x.VerificationVersionId).HasColumnName("verification_version_id");
+        continuation.Property(x => x.RequirementsVersion).HasColumnName("requirements_version");
+        continuation.Property(x => x.CheckerVersion).HasColumnName("checker_version");
         continuation.Property(x => x.VerdictVersionId).HasColumnName("verdict_version_id");
         continuation.HasIndex(x => new { x.TaskId, x.Number }).IsUnique();
         continuation.HasIndex(x => x.AttemptId).IsUnique();

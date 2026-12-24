@@ -24,6 +24,7 @@ internal sealed class CandidateCheckedHandler(IProjectRegistry projects, ICandid
         if (report is null || task.ProjectId != context.ProjectId || report.ProjectId != task.ProjectId ||
             report.TaskId != taskId || report.ConfigurationVersionId != context.ConfigurationVersionId ||
             work.VerificationVersionId != context.ConfigurationVersionId || work.CandidateSha != message.CandidateSha ||
+            work.RequirementsVersion != message.RequirementsVersion || work.CheckerVersion != message.CheckerVersion ||
             report.CandidateSha != message.CandidateSha || report.RequirementsVersion != message.RequirementsVersion ||
             report.CheckerVersion != message.CheckerVersion || report.Verdict != message.Verdict)
             throw new InvalidOperationException("Verdict does not match the recorded candidate and report.");

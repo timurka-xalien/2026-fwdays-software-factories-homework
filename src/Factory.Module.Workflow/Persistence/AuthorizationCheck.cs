@@ -7,7 +7,7 @@ internal enum AuthorizationStage { Registration, Launch }
 internal enum AuthorizationResult
 {
     Unknown, Subscription, ApiKey, WrongSubscription, ConflictingCredentials, LoginMismatch, MissingCredentials,
-    ProjectInactive, AttemptLimit, UnsupportedBilling, SubscriptionRevoked,
+    ProjectInactive, AttemptLimit, UnsupportedBilling, SubscriptionRevoked, VerificationMismatch,
 
     // Keep historical Step 9c audit rows and paused continuations readable. Never issue these results.
     IncludedOnly, PaidCredits, PaidOverage, AutomaticPurchases

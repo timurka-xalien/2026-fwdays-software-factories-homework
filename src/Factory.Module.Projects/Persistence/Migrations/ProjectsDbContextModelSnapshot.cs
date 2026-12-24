@@ -222,6 +222,11 @@ namespace Factory.Module.Projects.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("revision");
 
+                    b.Property<string>("Verification")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("verification_profile");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ProjectId", "Revision")

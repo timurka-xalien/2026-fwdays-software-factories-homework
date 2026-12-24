@@ -1,6 +1,6 @@
 # Implementation handoff
 
-**Continue [Step 9](#step-9--claude-code-cli) without model calls.** Step 9i verifies commits after normal CLI completion. Account selection and subscription spending belong to the owner. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
+**Continue [Step 9](#step-9--claude-code-cli) without model calls.** Step 9o selects the check per project at capture. Assume a fully configured factory with all required tools installed. Account selection and subscription spending belong to the owner. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 
@@ -135,11 +135,47 @@ The nullable `DraftEvidence` migration extends `execution.cli_runs`. All 98 test
 
 ### Step 9i · completed writers
 
-[Run the normal completion rehearsal](../README.md#check-a-completed-writer). The [event flag](architecture.md#step-9i-completed-writers) distinguishes a completed writer from a simulation or inspection. In both attempts the CLI reports success and exits zero. B prints an extra newline and fails. C passes after a restart. The owner chose to preserve edits and evaluate a retry under current policy when a completed writer leaves no new commit. An ambiguous commit still triggers human review. See the [checkpoint](memory.md#current-checkpoint--step-9i-completed-writers).
+[Run the normal completion rehearsal](../README.md#check-a-completed-writer). The [event flag](architecture.md#step-9i-completed-writers) distinguishes a completed writer from a simulation or inspection. In both attempts the CLI reports success and exits zero. B prints an extra newline and fails. C passes after a restart. The owner chose to preserve edits and evaluate a retry under current policy when a completed writer leaves no new commit. An ambiguous commit still triggers human review. See the [checkpoint](memory.md#step-9i-completed-writers).
 
 Windows verification passed with a clean build, HTTP 200 Healthy and all 102 tests on disposable PostgreSQL. There were no OS-specific changes. The [four new cases](../tests/Factory.WorkflowTests/CompletedCandidateTests.cs) cover repair, branch movement before event delivery, the current retry limit and uncertain attribution.
 
-**Proposed next slice · Step 9j.** Give the offline retry a limited explanation of the failed verification. For example, the stand-in could fix B's newline only when the retry request identifies B and describes the public output requirement. Today the test removes a fixture flag to script the repair. Keep raw logs and private cases out of the request. Keep live calls, external pushes and real PR creation disabled.
+### Step 9j · repair feedback
+
+[Run the six cases](../README.md#check-repair-feedback). The [launch gate](architecture.md#step-9j-repair-feedback) reconstructs the repair from the previous attempt's verified failure. The stand-in requires the public instruction and the correct SHA to repair the defect. The owner expects a dedicated branch. Unexpected movement uses the existing recovery pause as a precaution. See the [checkpoint](memory.md#step-9j-repair-feedback).
+
+Windows passed all 106 tests with a clean build, HTTP 200 Healthy and 18 tables on disposable PostgreSQL. No OS-specific changes or migrations were needed. The six cases cover both repair instructions, draft reuse and three pauses before launching a retry.
+
+### Step 9k · automatic offline repair
+
+[Run the six cases](../README.md#check-automatic-repair). The [controller](architecture.md#step-9k-automatic-offline-repair) can dispatch the pending repair for one selected task after restart. The two competing hosts share a disposable database. See the [checkpoint](memory.md#step-9k-automatic-offline-repair) for limits and results.
+
+Windows passed all 112 tests, including six new cases. The build was clean, the API returned HTTP 200 Healthy and the temporary PostgreSQL server stopped after verifying 18 tables. The standalone API rejected automatic repair without the test executable. No OS-specific changes or migrations were needed.
+
+### Step 9l · offline KBD-01 checker
+
+[Run the ten cases](../README.md#check-the-kbd-01-contract). The [checker](architecture.md#step-9l-offline-kbd-01-checker) rejects the whole-line response after a passing smoke test. All 26 correct public responses pass. The [observations](run-history.md#kbd-01-checker-rehearsal) are in memory only. Keep the converter for the factory.
+
+Windows passed a clean build, HTTP 200 Healthy, 37 offline tests and a focused 12-test run including both restart cases on disposable PostgreSQL. See the [checkpoint](memory.md#step-9l-offline-kbd-01-checker) for coverage and limits.
+
+### Step 9m · KBD-01 evidence by commit
+
+[Run both cases](../README.md#check-kbd-01-evidence-by-commit). The [test adapter](architecture.md#step-9m-kbd-01-evidence-by-commit) reads fixed responses from a detached checkout. The harness advances the branch before each check and starts a fresh process for each candidate. B fails on the prefix, C passes all 26 and D remains unverified. A replay with a different checker cannot reuse an existing report. See the [checkpoint](memory.md#step-9m-kbd-01-evidence-by-commit).
+
+Windows passed a clean build, HTTP 200 Healthy and all 124 tests on disposable PostgreSQL. The rehearsal verified 18 tables and stopped the server. No OS-specific changes or migrations were needed.
+
+### Step 9n · Pinned verification
+
+The owner assumes a fully configured factory. [Run the five cases](../README.md#check-pinned-verification). Capture B for KBD-01, restart with .NET registered last and verify B against KBD-01. The reverse case now changes the project setting after CLI capture. [Workflow and Verification](architecture.md#step-9n-pinned-verification) compare both versions through delivery. The [checkpoint](memory.md#step-9n-pinned-verification) records the upgrade behavior.
+
+Windows passed a clean build, HTTP 200 Healthy and all 127 tests. The Workflow migration `PinnedCheckVersions` passed on fresh and populated disposable PostgreSQL 14 databases. The rehearsal verified 18 tables and stopped the server. No OS-specific code changed.
+
+### Step 9o · Project verification
+
+[Run the four cases](../README.md#check-project-verification). [Project settings](architecture.md#step-9o-project-verification) select a versioned profile at capture. Two projects share a controller and receive different verdicts on B. A later edit affects C. Automatic repair requires both a prior two-file failure and a compatible project at registration and launch. See the [checkpoint](memory.md#current-checkpoint--step-9o-project-verification) for the provisional defaults and test scope.
+
+Windows passed a clean build, HTTP 200 Healthy and all 131 tests with no skips. The Projects migration `VerificationProfile` passed on fresh and populated disposable databases. The rehearsal verified 18 tables and stopped the server. No OS-specific code changed.
+
+**Proposed next slice · Step 9p.** Rehearse a factory-owned build of a trusted fixture library and thin CLI from the captured SHA. Use fixed responses only. Run the existing public byte checks on the built CLI and distinguish compilation failure, prefix mismatch and a pass. Give the build check a distinct version so existing response-file reports keep their meaning. Leave automatic repair scoped to the two-file .NET fixture.
 
 The Step 8 checker only understands the synthetic two-file fixture. It runs under the same local identity as the writer on each platform. A live run needs the [preconditions below](#before-any-live-product-run), a protected KBD-01 checker and project-specific permission to share data with the provider. No live product run has been requested.
 

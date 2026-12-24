@@ -1,4 +1,6 @@
 using Factory.Module.Execution.Contracts;
+using Factory.Module.Projects.Contracts;
+using Factory.Module.Verification.Contracts;
 using Factory.Module.Workflow.Contracts;
 
 namespace Factory.Module.Workflow.Persistence;
@@ -15,6 +17,26 @@ internal sealed class WorkflowTask
 
     public Question LatestQuestion => Questions.MaxBy(q => q.Sequence)!;
     public Continuation? LatestRequest => Continuations.MaxBy(c => c.Number);
+
+    public void CaptureCandidate(string sha, ProjectConfiguration current)
+    {
+        var work = LatestRequest ?? throw new InvalidOperationException("Missing candidate attempt.");
+        if (work.CandidateSha != null)
+            throw new InvalidOperationException("Candidate already captured.");
+        if (current.ProjectId != ProjectId)
+            throw new InvalidOperationException("Configuration belongs to another project.");
+        var versions = current.Settings.Verification switch
+        {
+            VerificationProfile.TwoFileDotnetV1 => CheckVersions.TwoFileDotnetV1,
+            VerificationProfile.Kbd01PublicV1 => CheckVersions.Kbd01PublicV1,
+            _ => throw new InvalidOperationException("Unknown verification profile.")
+        };
+        work.CandidateSha = sha;
+        work.VerificationVersionId = current.VersionId;
+        work.RequirementsVersion = versions.RequirementsVersion;
+        work.CheckerVersion = versions.CheckerVersion;
+        Status = WorkflowStatus.AwaitingVerification;
+    }
 
     public void Ask(QuestionKind kind, string prompt, int afterAttempt, Guid? questionId = null)
     {
@@ -78,5 +100,10 @@ internal sealed class Continuation
     public Guid? ResetVersionId { get; set; }
     public string? CandidateSha { get; set; }
     public Guid? VerificationVersionId { get; set; }
+    public string? RequirementsVersion { get; set; }
+    public string? CheckerVersion { get; set; }
     public Guid? VerdictVersionId { get; set; }
+
+    public bool WasCheckedWith(CheckVersions versions) =>
+        RequirementsVersion == versions.RequirementsVersion && CheckerVersion == versions.CheckerVersion;
 }

@@ -2,6 +2,7 @@ using Factory.Infrastructure.Persistence;
 using Factory.Module.Execution;
 using Factory.Module.Execution.Contracts;
 using Factory.Module.Projects;
+using Factory.Module.Verification;
 using Factory.Module.Workflow;
 using Factory.Module.Workflow.Contracts;
 using Factory.Tests;
@@ -30,7 +31,7 @@ public partial class CliRehearsalTests
     {
         var probe = new CredentialProbe();
         await using var provider = new ServiceCollection().AddInfrastructure(ConnectionString)
-            .AddProjects(ConnectionString).AddExecution(ConnectionString).AddWorkflow(ConnectionString)
+            .AddProjects(ConnectionString).AddExecution(ConnectionString).AddVerification(ConnectionString).AddWorkflow(ConnectionString)
             .AddSingleton<IMockBillingProbe>(probe).BuildServiceProvider(validateScopes: true);
         await using var scope = provider.CreateAsyncScope();
         var workflow = scope.ServiceProvider.GetRequiredService<ITaskWorkflow>();

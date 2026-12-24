@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Factory.Api;
 using Factory.Module.Execution.Contracts;
 using Factory.Module.Projects.Contracts;
 using Factory.Module.Workflow.Contracts;
@@ -10,10 +12,16 @@ namespace Factory.WorkflowTests;
 
 public partial class CliRehearsalTests
 {
-    private async Task<string> CompleteWriterAsync()
+    private string WriterArguments()
+    {
+        using var request = JsonDocument.Parse(ReadLog(Path.Combine(Logs, "request.json")));
+        return request.RootElement.GetProperty("Arguments").GetString()!;
+    }
+
+    private async Task<string> CompleteWriterAsync(IServiceProvider? controller = null)
     {
         Signal("report-success");
-        await using var scope = services.CreateAsyncScope();
+        await using var scope = (controller ?? services).CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<ICliRehearsal>()
             .RunCandidateAsync(attemptId, fixture.Repository, DateTimeOffset.UtcNow.AddMinutes(1), default);
         Assert.Equal(1, await CountAsync($"""
@@ -24,11 +32,11 @@ public partial class CliRehearsalTests
         return await GitAsync(directory, default, "rev-parse", "HEAD");
     }
 
-    [PostgresFact]
-    public async Task Completed_writer_requires_a_failed_verdict_before_retry_and_a_pass_for_the_repair()
+    private async Task<string> QueueRepairAsync(string defect = "wrong-output")
     {
-        Signal("wrong-output");
+        Signal(defect);
         var rejected = await CompleteWriterAsync();
+        Assert.DoesNotContain("Repair commit", WriterArguments());
         var pending = await DeliverAsync();
         Assert.Equal(WorkflowStatus.AwaitingVerification, pending.Status);
         Assert.Equal(rejected, pending.CandidateSha);
@@ -39,19 +47,38 @@ public partial class CliRehearsalTests
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM execution.attempts"));
 
         await Task.WhenAll(CheckRecoveredAsync(), CheckRecoveredAsync());
+        var reason = defect == "wrong-output" ? "OutputMismatch" : "CompilationFailed";
         Assert.Equal(1, await CountAsync($"""
             SELECT count(*) FROM verification.reports WHERE attempt_id = '{attemptId}'
-              AND candidate_sha = '{rejected}' AND verdict = 'Failed' AND reason = 'OutputMismatch'
+              AND candidate_sha = '{rejected}' AND verdict = 'Failed' AND reason = '{reason}'
             """));
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM workflow.continuations"));
         Assert.Equal(WorkflowStatus.Ready, (await DeliverAsync()).Status);
-        await dispatch.DispatchPendingAsync(default);
+        return rejected;
+    }
+
+    private async Task<string> RegisterRepairAsync(string defect = "wrong-output")
+    {
+        var rejected = await QueueRepairAsync(defect);
+        await using var scope = services.CreateAsyncScope();
+        var provider = scope.ServiceProvider;
+        await provider.GetRequiredService<IContinuationDispatcher>().DispatchPendingAsync(default);
         var retry = await provider.GetRequiredService<ITaskWorkflow>().GetAsync(taskId);
         Assert.NotEqual(attemptId, retry!.LastAttemptId);
         attemptId = retry.LastAttemptId!.Value;
+        return rejected;
+    }
 
-        File.Delete(Path.Combine(directory, "wrong-output"));
-        var repaired = await CompleteWriterAsync();
+    [PostgresFact]
+    public async Task Completed_writer_requires_a_failed_verdict_before_retry_and_a_pass_for_the_repair()
+    {
+        var rejected = await RegisterRepairAsync();
+        // A fresh controller must reconstruct the instruction from durable state.
+        await using var fresh = FactoryHost.Build([$"--ConnectionStrings:Factory={ConnectionString}"]);
+        var repaired = await CompleteWriterAsync(fresh.Services);
+        Assert.True(File.Exists(Path.Combine(directory, "wrong-output")));
+        Assert.Equal($"-p --output-format stream-json --verbose \"Prepare the synthetic fixture for attempt {attemptId:N}" +
+            $". Repair commit {rejected}. Output mismatch. Print exactly ready without a trailing newline.\"", WriterArguments());
         Assert.NotEqual(rejected, repaired);
         Assert.Equal(rejected, await GitAsync(directory, default, "rev-parse", "HEAD^"));
         await RestartUntilVerifiedAsync(repaired);
@@ -65,6 +92,63 @@ public partial class CliRehearsalTests
                (v.candidate_sha = '{repaired}' AND v.verdict = 'Passed' AND v.reason = 'ExactOutput'))
             """));
         Assert.Equal(2, await CountAsync("SELECT count(*) FROM infrastructure.event_log WHERE event_type = 'CandidateChecked'"));
+    }
+
+    [PostgresFact]
+    public async Task Repair_feedback_for_compilation_uses_public_file_names_without_build_logs()
+    {
+        var rejected = await RegisterRepairAsync("missing-source");
+        Assert.DoesNotContain("Message.cs", await GitAsync(directory, default, "ls-tree", "--name-only", rejected));
+        var repaired = await CompleteWriterAsync();
+        Assert.True(File.Exists(Path.Combine(directory, "missing-source")));
+        Assert.Equal($"-p --output-format stream-json --verbose \"Prepare the synthetic fixture for attempt {attemptId:N}" +
+            $". Repair commit {rejected}. Compilation failed. Check that Program.cs and Message.cs build together.\"", WriterArguments());
+        Assert.Contains("Message.cs", await GitAsync(directory, default, "ls-tree", "--name-only", repaired));
+        await RestartUntilVerifiedAsync(repaired);
+    }
+
+    [PostgresFact]
+    public async Task Repair_feedback_cannot_authorize_changes_to_an_unexpected_commit()
+    {
+        await RegisterRepairAsync();
+        SyntheticRepository.Write(directory, "Program.cs", "System.Console.Write(Message.Text);");
+        var later = await SyntheticRepository.CommitAsync(directory, "Program.cs");
+        await AssertRepairPausedAsync("branch moved");
+        Assert.Equal(later, await GitAsync(directory, default, "rev-parse", "HEAD"));
+    }
+
+    [PostgresFact]
+    public async Task Repair_feedback_requires_intact_evidence_even_after_registration()
+    {
+        await RegisterRepairAsync();
+        var file = Assert.Single(Directory.GetFiles(Path.Combine(fixture.Repository.Root, "evidence")));
+        await File.AppendAllTextAsync(file, "changed");
+        await AssertRepairPausedAsync("verification evidence");
+    }
+
+    [PostgresFact]
+    public async Task Repair_feedback_never_forwards_unknown_diagnostics()
+    {
+        await RegisterRepairAsync();
+        await ExecuteAsync("UPDATE verification.reports SET reason = 'OutputMismatch. private diagnostic'");
+        await AssertRepairPausedAsync("verification evidence");
+    }
+
+    private async Task AssertRepairPausedAsync(string explanation)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var cli = scope.ServiceProvider.GetRequiredService<ICliRehearsal>();
+        for (var i = 0; i < 2; i++)
+            await cli.RunCandidateAsync(attemptId, fixture.Repository, DateTimeOffset.UtcNow.AddMinutes(1), default);
+        var paused = await DeliverAsync();
+        Assert.Equal(WorkflowStatus.WaitingForHuman, paused.Status);
+        Assert.Equal(QuestionKind.Recovery, paused.Kind);
+        Assert.Contains(explanation, paused.Question);
+        Assert.DoesNotContain("private diagnostic", paused.Question);
+        Assert.False(Directory.Exists(Logs));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM workflow.questions WHERE kind = 'Recovery'"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM execution.cli_runs"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM verification.reports"));
     }
 
     [PostgresFact]

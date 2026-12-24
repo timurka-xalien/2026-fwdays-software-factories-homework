@@ -1,4 +1,7 @@
+using Factory.Infrastructure.Local;
 using Factory.Module.Execution.Contracts;
+using Factory.Module.Projects.Contracts;
+using Factory.Module.Verification.Contracts;
 using Factory.Module.Workflow.Contracts;
 using Factory.Module.Workflow.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace Factory.Module.Workflow.Features;
 
 internal sealed class ContinuationDispatcher(WorkflowDbContext db, ProviderAuthorization authorization,
-    IAttemptRegistry attempts, ILogger<ContinuationDispatcher> logger) : IContinuationDispatcher
+    IAttemptRegistry attempts, ICliRehearsal cli, ILogger<ContinuationDispatcher> logger) : IContinuationDispatcher
 {
     public async Task DispatchPendingAsync(CancellationToken token)
     {
@@ -36,13 +39,53 @@ internal sealed class ContinuationDispatcher(WorkflowDbContext db, ProviderAutho
         var task = await db.LockAsync(taskId, token);
         if (task?.Status != WorkflowStatus.Ready)
             return;
+        await RegisterAsync(task, token);
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+    }
+
+    public async Task RunLocalRepairAsync(Guid taskId, CancellationToken token)
+    {
+        Guid attemptId;
+        LocalRepository repository;
+        await using (var transaction = await db.Database.BeginTransactionAsync(token))
+        {
+            var task = await db.LockAsync(taskId, token);
+            if (task?.Status is not (WorkflowStatus.Ready or WorkflowStatus.AwaitingOutcome) ||
+                task.LatestRequest is not { Reaction: null } work ||
+                task.Continuations.SingleOrDefault(c => c.Number == work.Number - 1) is not
+                    { Reaction: Reaction.VerifyRecovered, AttemptId: Guid priorId, CandidateSha: string sha,
+                      VerdictVersionId: not null } previous || !previous.WasCheckedWith(CheckVersions.TwoFileDotnetV1))
+                return;
+
+            var prior = await cli.FindReconciledAsync(taskId, priorId, token);
+            if (prior is not { LocalWriter: true } || prior.CandidateSha != sha)
+                return;
+            repository = new LocalRepository(prior.RepositoryRoot);
+            if (task.Status == WorkflowStatus.Ready)
+            {
+                await RegisterAsync(task, token, VerificationProfile.TwoFileDotnetV1);
+                await db.SaveChangesAsync(token);
+            }
+            await transaction.CommitAsync(token);
+            if (task.Status != WorkflowStatus.AwaitingOutcome || work.AttemptId is not Guid id)
+                return;
+            attemptId = id;
+        }
+
+        // Release the task lock before Execution claims the attempt and calls back into the launch gate.
+        await cli.RunCandidateAsync(attemptId, repository, DateTimeOffset.UtcNow.AddMinutes(1), token);
+    }
+
+    private async Task RegisterAsync(WorkflowTask task, CancellationToken token, VerificationProfile? requiredProfile = null)
+    {
         var work = task.LatestRequest!;
 
         // Execution commits independently. Recover a lost reply before considering any new permission.
         var registered = await attempts.FindAsync(work.RequestId, token);
         if (registered is null)
         {
-            if (await authorization.CheckRegistrationAsync(task, work, token) is Guid versionId)
+            if (await authorization.CheckRegistrationAsync(task, work, requiredProfile, token) is Guid versionId)
             {
                 registered = await attempts.RegisterAsync(new AttemptRequest(work.RequestId, task.ProjectId,
                     task.Id, work.Number, work.Subscription, versionId), token);
@@ -61,7 +104,5 @@ internal sealed class ContinuationDispatcher(WorkflowDbContext db, ProviderAutho
             work.AttemptId = registered.AttemptId;
             task.Status = WorkflowStatus.AwaitingOutcome;
         }
-        await db.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
     }
 }

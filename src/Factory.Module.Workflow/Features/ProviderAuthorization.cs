@@ -2,18 +2,17 @@ using Factory.Module.Execution.Contracts;
 using Factory.Module.Projects.Contracts;
 using Factory.Module.Workflow.Contracts;
 using Factory.Module.Workflow.Persistence;
-using Microsoft.EntityFrameworkCore;
 using static Factory.Module.Workflow.Persistence.AuthorizationResult;
 
 namespace Factory.Module.Workflow.Features;
 
 internal sealed class ProviderAuthorization(WorkflowDbContext db, IProjectRegistry projects, IMockBillingProbe probe)
-    : IAttemptLaunchGate
 {
     // The dispatcher already owns the task lock. Only a new registration takes this path.
-    internal async Task<Guid?> CheckRegistrationAsync(WorkflowTask task, Continuation work, CancellationToken token)
+    internal async Task<Guid?> CheckRegistrationAsync(WorkflowTask task, Continuation work,
+        VerificationProfile? requiredProfile, CancellationToken token)
     {
-        var check = await CheckAsync(task, work, null, token);
+        var check = await CheckAsync(task, work, null, requiredProfile, token);
         work.DispatchVersionId = check.ConfigurationVersionId;
         var allowed = Route(check.Result) != null;
         work.DeniedBecause = allowed ? null : check.Result;
@@ -27,35 +26,25 @@ internal sealed class ProviderAuthorization(WorkflowDbContext db, IProjectRegist
         _ => null
     };
 
-    public async Task<MockBillingRoute?> AuthorizeAsync(RegisteredAttempt attempt, CancellationToken token)
-    {
-        var request = attempt.Request;
-        await using var transaction = await db.Database.BeginTransactionAsync(token);
-        var task = await db.LockAsync(request.TaskId, token);
-        if (task?.LatestRequest is not { } work || task.ProjectId != request.ProjectId ||
-            work.RequestId != request.RequestId || work.Number != request.Number ||
-            work.Subscription != request.Subscription || work.Reaction != null)
-            return null;
-
-        // A committed registration may be visible before Workflow has recovered its acknowledgement.
-        var acknowledged = task.Status == WorkflowStatus.AwaitingOutcome && work.AttemptId == attempt.AttemptId &&
-            work.DispatchVersionId == request.ConfigurationVersionId;
-        if (!acknowledged && !(task.Status == WorkflowStatus.Ready && work.AttemptId == null))
-            return null;
-
-        var check = await CheckAsync(task, work, attempt.AttemptId, token);
-        await db.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
-        return Route(check.Result);
-    }
+    internal async Task<MockBillingRoute?> CheckLaunchAsync(WorkflowTask task, Continuation work, Guid attemptId,
+        VerificationProfile? requiredProfile, CancellationToken token)
+        => Route((await CheckAsync(task, work, attemptId, requiredProfile, token)).Result);
 
     private async Task<AuthorizationCheck> CheckAsync(WorkflowTask task, Continuation work, Guid? attemptId,
-        CancellationToken token)
+        VerificationProfile? requiredProfile, CancellationToken token)
     {
         var current = await projects.GetCurrentAsync(task.ProjectId, token);
         var policyDenial = CheckPolicy(work, current?.Settings);
-        var evidence = policyDenial == null ? await ReadCredentialsAsync(work.Subscription, token) : null;
-        var result = policyDenial ?? CheckCredentials(work.Subscription, current!.Settings.Billing, evidence);
+        AuthorizationResult result;
+        if (policyDenial is { } denial)
+            result = denial;
+        else if (requiredProfile != null && requiredProfile != current!.Settings.Verification)
+            result = VerificationMismatch;
+        else
+        {
+            var evidence = await ReadCredentialsAsync(work.Subscription, token);
+            result = CheckCredentials(work.Subscription, current!.Settings.Billing, evidence);
+        }
         var check = new AuthorizationCheck
         {
             RequestId = work.RequestId, AttemptId = attemptId, ConfigurationVersionId = current?.VersionId,
@@ -68,7 +57,8 @@ internal sealed class ProviderAuthorization(WorkflowDbContext db, IProjectRegist
             task.Status = WorkflowStatus.Blocked;
         else if (Route(result) == null)
         {
-            var kind = result is ConflictingCredentials or WrongSubscription or LoginMismatch or MissingCredentials
+            var kind = result is ConflictingCredentials or WrongSubscription or LoginMismatch
+                or MissingCredentials or VerificationMismatch
                 ? QuestionKind.Configuration : QuestionKind.Authorization;
             task.Ask(kind, $"{Explain(result)} Recheck or stop this task?", work.Number - 1, check.Id);
         }
@@ -130,6 +120,7 @@ internal sealed class ProviderAuthorization(WorkflowDbContext db, IProjectRegist
         WrongSubscription => "The login information belongs to another provider slot.",
         ConflictingCredentials => "Configuration error. Both a subscription and an API key are configured. Keep only the selected method.",
         LoginMismatch => "The configured credentials or active login do not match the project's billing mode.",
+        VerificationMismatch => "The synthetic writer requires the two-file .NET verification profile.",
         MissingCredentials => "No billing method is configured for this account.",
         _ => "The selected login could not be confirmed."
     };

@@ -25,6 +25,7 @@ public enum QuestionKind { Start, Quota, Recovery, Authorization, Configuration 
 public sealed record TaskCheckpoint(
     Guid TaskId, Guid ProjectId, Guid StartVersionId, DateTimeOffset StartedAt,
     Guid QuestionId, string Question, HumanDecision? Decision, WorkflowStatus Status,
-    QuestionKind Kind, Guid? LastAttemptId, bool CanSwitchProvider, string? CandidateSha);
+    QuestionKind Kind, Guid? LastAttemptId, bool CanSwitchProvider, string? CandidateSha,
+    string? RequirementsVersion, string? CheckerVersion);
 
 public sealed record HumanDecision(HumanAnswer Answer, Guid ConfigurationVersionId, DateTimeOffset AnsweredAt);

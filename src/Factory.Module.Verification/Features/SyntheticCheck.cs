@@ -3,11 +3,10 @@ using Factory.Module.Verification.Contracts;
 
 namespace Factory.Module.Verification.Features;
 
-// This fixed, package-free fixture is the only supported target. Never load a candidate's project file.
+// The default check builds a fixed, package-free fixture. Never load a candidate's project file.
 internal sealed class SyntheticCheck : ISyntheticCheck
 {
-    internal const string RequirementsVersion = "synthetic-output/v1";
-    internal const string CheckerVersion = "two-file-dotnet/v1";
+    public CheckVersions Versions => CheckVersions.TwoFileDotnetV1;
 
     private const string Project = """
         <Project Sdk="Microsoft.NET.Sdk">

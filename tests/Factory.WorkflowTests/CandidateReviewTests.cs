@@ -18,17 +18,27 @@ using static Factory.WorkflowTests.SyntheticRepository;
 
 namespace Factory.WorkflowTests;
 
-public class CandidateReviewTests(ITestOutputHelper output) : PostgresScenario
+public partial class CandidateReviewTests(ITestOutputHelper output) : PostgresScenario
 {
     private sealed class CompletedRunner : IAgentRunner
     {
         public AttemptOutcome Run(RegisteredAttempt attempt, MockBillingRoute route) => AttemptOutcome.Completed;
     }
 
-    private ServiceProvider OpenServices()
-        => new ServiceCollection().AddInfrastructure(ConnectionString).AddProjects(ConnectionString)
-            .AddExecution(ConnectionString).AddVerification(ConnectionString).AddWorkflow(ConnectionString)
-            .AddSingleton<IAgentRunner, CompletedRunner>().BuildServiceProvider(validateScopes: true);
+    private ServiceProvider OpenServices() => OpenServices(ConnectionString);
+
+    internal static ServiceProvider OpenServices(string connection, ISyntheticCheck? check = null, bool registerFirst = false)
+    {
+        var services = new ServiceCollection().AddInfrastructure(connection).AddProjects(connection)
+            .AddExecution(connection).AddWorkflow(connection)
+            .AddSingleton<IAgentRunner, CompletedRunner>();
+        if (check != null && registerFirst)
+            services.AddSingleton(check);
+        services.AddVerification(connection);
+        if (check != null && !registerFirst)
+            services.AddSingleton(check);
+        return services.BuildServiceProvider(validateScopes: true);
+    }
 
     private sealed class Run(IServiceProvider services)
     {
@@ -38,10 +48,10 @@ public class CandidateReviewTests(ITestOutputHelper output) : PostgresScenario
         public ITaskWorkflow Workflow => services.GetRequiredService<ITaskWorkflow>();
         public ISyntheticCheck Check => services.GetRequiredService<ISyntheticCheck>();
 
-        public async Task<TaskCheckpoint> StartAsync()
+        public async Task<TaskCheckpoint> StartAsync(VerificationProfile profile = VerificationProfile.TwoFileDotnetV1)
         {
             var project = await services.GetRequiredService<IProjectRegistry>()
-                .RegisterAsync("Synthetic", new ProjectSettings(2));
+                .RegisterAsync(profile.ToString(), new ProjectSettings(2, Verification: profile));
             var task = await Workflow.StartPausedAsync(project.ProjectId);
             Assert.Equal(AnswerResult.Applied,
                 await Workflow.AnswerAsync(task.TaskId, task.QuestionId, HumanAnswer.Continue));

@@ -4,6 +4,7 @@ using Factory.Module.Execution;
 using Factory.Module.Execution.Contracts;
 using Factory.Module.Projects;
 using Factory.Module.Projects.Contracts;
+using Factory.Module.Verification;
 using Factory.Module.Workflow;
 using Factory.Module.Workflow.Contracts;
 using Factory.Tests;
@@ -18,7 +19,7 @@ public partial class MockExecutionTests : PostgresScenario
     private ServiceProvider OpenServices(IAgentRunner? runner = null, IMockBillingProbe? probe = null)
     {
         var services = new ServiceCollection().AddInfrastructure(ConnectionString)
-            .AddProjects(ConnectionString).AddExecution(ConnectionString).AddWorkflow(ConnectionString);
+            .AddProjects(ConnectionString).AddExecution(ConnectionString).AddVerification(ConnectionString).AddWorkflow(ConnectionString);
         if (probe != null)
             services.AddSingleton(probe);
         if (runner != null)

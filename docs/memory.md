@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** [Step 9](handoff.md#step-9--claude-code-cli) is in progress on `homework`. Step 9i checks a completed offline writer's commit independently. The owner controls account selection and subscription spending. The mock settings scope and physical schema names remain provisional.
+**Resume here.** [Step 9](handoff.md#step-9--claude-code-cli) is in progress on `homework`. Step 9o selects verification per project and pins the selection at capture. Assume a fully configured factory with all required tools installed. The owner controls account selection and subscription spending. The mock settings scope and physical schema names remain provisional.
 
 ## Agreed with the owner
 
@@ -35,6 +35,8 @@ The owner chose “Continue this task?” with Continue and Cancel for the first
 `Factory.Module.Execution` runs inside the controller. It launches the coding agent CLI directly through a provider adapter, monitors attempt files and reports outcomes to Workflow. Only Workflow changes task status.
 
 `Factory.Module.Verification` owns independent checks, evidence and verdicts tied to the exact commit SHA and versions of the requirements and checks. Workflow decides how to act on a verdict.
+
+The owner asked us to assume a fully configured factory with everything installed. Use that assumption when designing the normal flow and discussing choices. In particular, a restart can change the default while the intended check remains available.
 
 Use direct calls through public module contracts for immediate answers and registering work. Report asynchronous outcomes such as attempt completion, quota exhaustion and verification verdicts through durable events. See [module communication](architecture.md#agreed-module-communication).
 
@@ -299,7 +301,7 @@ Windows passed all 98 tests. The first Linux run lost contact with Docker. Subse
 
 Two competing monitors recovered one verified draft. A valid empty first query left the draft unconfirmed while Git showed the candidate. Ambiguous and unreadable responses paused the task. The repair retained #73 across separate failing and passing verdicts.
 
-## Current checkpoint · Step 9i completed writers
+## Step 9i completed writers
 
 The [offline rehearsal](../README.md#check-a-completed-writer) separates a successful process exit from a verified task. Execution records an eligible SHA before event delivery. Both interrupted and completed writers reuse the same independent verification worker. The factory can reject one commit and accept the next while preserving both successful CLI outcomes. No schema change or live provider access is required.
 
@@ -307,7 +309,57 @@ Windows build passed with zero warnings and errors. The API returned HTTP 200 He
 
 The extra newline produced `OutputMismatch`. The repaired child commit passed after restart. Moving HEAD before delivery left the new tip unverified. A mismatched attempt marker paused the task. Uncommitted edits survived a retry denial under a lowered attempt limit.
 
-The repair is scripted by the test. The next agent still needs a useful description of the failure that keeps private evidence outside the prompt.
+At this checkpoint the test selected the repair by removing a fixture marker. Step 9j replaces that intervention.
+
+## Step 9j repair feedback
+
+The [offline rehearsal](../README.md#check-repair-feedback) keeps the defect marker across attempts. After a failed verdict, the next writer gets the full SHA and a fixed public instruction about compilation or exact output. Workflow checks the immediately preceding attempt and the evidence digest at launch. Execution receives a repair enum. The new commit needs a fresh verdict. See the [evidence trail](run-history.md#repair-feedback).
+
+The owner expects one writer on the task branch. The rehearsal treats an unexpected tip change as inconsistent evidence and uses the existing recovery pause. This is a conservative implementation choice. No policy for concurrent contributors has been agreed.
+
+The stand-in is deterministic. The feedback test invokes the second launch explicitly. Same-user filesystem isolation remains limited. No live model calls or hosted repository operations are involved.
+
+Windows verification passed with a clean build, HTTP 200 Healthy and all 106 tests. Both repairs passed independent verification. Draft #73 survived the output repair. A changed tip, altered evidence and an unknown diagnostic each produced one recovery question without another launch. The disposable PostgreSQL 14 rehearsal verified 18 tables and stopped cleanly. The existing dotnet-ef 10.0.12 warning about runtime 10.0.16 remains. Only shared code changed, so Windows verification was sufficient.
+
+## Step 9k automatic offline repair
+
+The [rehearsal](../README.md#check-automatic-repair) authorizes repair of one local test task via `Factory__CliRepairTaskId` with recovery enabled and the pure mock disabled. This is a fixture choice. The test supplies the initial writer. After B fails, a restarted controller can register and launch the repair. Verification checks C independently. Only the test host deploys the fixed stand-in.
+
+The [dispatcher](architecture.md#step-9k-automatic-offline-repair) recovers a lost reply using the request ID. Execution protects the gap between the launch claim and process identity commits with a PostgreSQL session lock. A lost session without a saved PID requires review. See the [evidence](run-history.md#automatic-repair). Tool, remote and no-commit retries still require explicit handling. Keep any host running the pure mock on a separate disposable database.
+
+Windows verified a clean build, HTTP 200 Healthy and all 112 tests. Two competing controllers launched one repair and verified C. Lowering the limit before or after registration prevented a second launch. The standalone API rejected the repair setting without the stand-in. Disposable PostgreSQL 14 verified 18 tables and stopped cleanly. The existing dotnet-ef 10.0.12 warning about runtime 10.0.16 remains. Only shared code changed. No migration, live model call or hosted repository operation was needed.
+
+## Step 9l offline KBD-01 checker
+
+The [offline rehearsal](../README.md#check-the-kbd-01-contract) tests the checker itself. The whole-line response passes the smoke test and fails on `Hello Ghbdtn`. The corrected fixture passes all 26 distinct public examples under the same versions. Cross-checked the example pairs against [KBD-01](KBD-01.md), including the two standalone punctuation examples in the prose.
+
+The [checker](architecture.md#step-9l-offline-kbd-01-checker) uses exact bytes and stops at the first failure or inconclusive result. For this trusted fixture the default limit is 15 seconds per case, stderr is drained separately and nonzero exits follow the synthetic checker's inconclusive policy. These are rehearsal choices. The [observations](run-history.md#kbd-01-checker-rehearsal) stay in memory. No converter, candidate binding, live call, external write or migration was added.
+
+Windows build passed with zero warnings and errors. The API returned HTTP 200 Healthy. The offline solution run passed 37 tests and skipped 85 database cases. A focused disposable PostgreSQL 14 run verified 18 tables and passed all ten checker tests plus both controller restart tests. The server stopped. The existing dotnet-ef 10.0.12 warning about runtime 10.0.16 remains. The full database suite was not rerun. Only shared code changed.
+
+## Step 9m KBD-01 evidence by commit
+
+The [integration rehearsal](../README.md#check-kbd-01-evidence-by-commit) moves the branch to C before checking B, then to D before checking C. Each verification process exits before Workflow receives the verdict. The [evidence](run-history.md#kbd-01-evidence-by-commit) preserves B's prefix mismatch and C's 26 passes after checkout cleanup. D has no verdict. Both versions belong to the selected checker, including for unavailable commits. A duplicate check with different versions cannot reuse a stored report.
+
+The [checker adapter](architecture.md#step-9m-kbd-01-evidence-by-commit) is test-only. It reads committed public responses. The default .NET build, automatic repair scope and live execution settings are unchanged. The controller does not yet save which checker to use before the first report. No converter, model call, external push or migration was added.
+
+Windows build passed with zero warnings and errors. The API returned HTTP 200 Healthy. The full disposable PostgreSQL 14 rehearsal verified all 18 tables and passed 124 tests with no skips, including both new cases. The temporary server stopped. The existing dotnet-ef 10.0.12 warning about runtime 10.0.16 remains. Only shared code changed, so verification ran on Windows.
+
+## Step 9n pinned verification
+
+The [restart rehearsal](../README.md#check-pinned-verification) installs both checks. Workflow stores the SHA, project configuration and both versions on explicit capture or CLI reconciliation. After a restart [Verification](architecture.md#step-9n-pinned-verification) uses the recorded pair even when the new default differs. A report and event that agree with each other must also match the captured inputs. Only the synthetic .NET writer can receive automatic repair instructions.
+
+The [migration](run-history.md#pinned-verification) adds two nullable columns to `workflow.continuations`. As a conservative upgrade choice, older tasks still awaiting verification go to `NeedsReview` because their original check was never recorded. Step 9o replaces the registration order used in this rehearsal with explicit project settings. The KBD-01 response fixture remains test-only.
+
+Windows build passed with zero warnings and errors. The API returned HTTP 200 Healthy. Disposable PostgreSQL 14 verified all 18 tables and the full suite passed 127 tests with no skips, including five cases covering the restart, report and migration behavior. The test server stopped. The existing dotnet-ef 10.0.12 warning about runtime 10.0.16 remains. Only shared code changed. No live model call, external push or persistent database change was involved.
+
+## Current checkpoint · Step 9o project verification
+
+The [two-project rehearsal](../README.md#check-project-verification) gives the same B a .NET pass and a KBD-01 failure. [Workflow](architecture.md#step-9o-project-verification) reads the current project profile at explicit capture or while consuming `AttemptReported`. The next capture sees later edits. Changing the keyboard project to .NET lets C pass even though its prefix defect remains. The recorded pair defines what that pass covers.
+
+Implementation choices for this rehearsal include two named v1 profiles, `TwoFileDotnetV1` as the default for new and existing settings, and a Configuration question with Recheck or Stop if the synthetic writer encounters a different profile. A KBD-01 failure never supplies a .NET repair instruction. The KBD-01 adapter remains test-only. See [configuration and repair evidence](run-history.md#project-verification).
+
+Windows build passed with zero warnings and errors. The API returned HTTP 200 Healthy. Disposable PostgreSQL verified all 18 tables, including the new Projects migration and an upgrade from populated settings. The full suite passed 131 tests with no skips. The server stopped. The existing dotnet-ef 10.0.12 warning about runtime 10.0.16 remains. Only shared code changed. No live model call, external push or persistent database change was involved.
 
 ## Open decisions
 
@@ -317,4 +369,4 @@ The repair is scripted by the test. The next agent still needs a useful descript
 
 ## Next session
 
-Continue [Step 9](handoff.md#step-9--claude-code-cli) without model calls. Proposed Step 9j would give the next offline attempt limited feedback from the previous verdict. Live CLI execution remains disabled. Keep KBD-01 for the factory to implement. Confirm the provisional settings and schema names before persistent use.
+Continue [Step 9](handoff.md#step-9--claude-code-cli) without model calls. Proposed Step 9p would build a trusted KBD-01 fixture from the captured commit and run the existing byte checks against the resulting CLI. Keep the converter for the factory to implement. Live CLI execution remains disabled. Confirm the provisional settings and schema names before persistent use.

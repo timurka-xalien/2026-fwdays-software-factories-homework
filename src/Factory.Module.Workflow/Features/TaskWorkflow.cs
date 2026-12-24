@@ -50,7 +50,7 @@ internal sealed class TaskWorkflow(WorkflowDbContext db, IProjectRegistry projec
             decision is null ? null : new HumanDecision(decision.Answer, decision.ConfigurationVersionId, decision.AnsweredAt),
             task.Status, task.LatestQuestion.Kind,
             task.Continuations.Where(c => c.AttemptId != null).MaxBy(c => c.Number)?.AttemptId, canSwitch,
-            task.LatestRequest?.CandidateSha);
+            task.LatestRequest?.CandidateSha, task.LatestRequest?.RequirementsVersion, task.LatestRequest?.CheckerVersion);
     }
 
     public async Task<AnswerResult> AnswerAsync(Guid taskId, Guid questionId, HumanAnswer answer,

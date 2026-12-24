@@ -211,6 +211,8 @@ public partial class CliRehearsalTests
         await CheckRecoveredAsync();
         Assert.Equal(WorkflowStatus.Ready, (await DeliverAsync()).Status);
         await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IContinuationDispatcher>().RunLocalRepairAsync(taskId, default);
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM execution.attempts"));
         await scope.ServiceProvider.GetRequiredService<IContinuationDispatcher>().DispatchPendingAsync(default);
         var task = await scope.ServiceProvider.GetRequiredService<ITaskWorkflow>().GetAsync(taskId);
         Assert.NotEqual(attemptId, task!.LastAttemptId);
@@ -221,8 +223,9 @@ public partial class CliRehearsalTests
         await Assert.ThrowsAsync<InvalidOperationException>(RunDraftAsync);
         Assert.False(Directory.Exists(Logs));
         File.WriteAllText(DraftFile, response);
-        File.Delete(Path.Combine(directory, "wrong-output"));
         await RunDraftAsync();
+        Assert.True(File.Exists(Path.Combine(directory, "wrong-output")));
+        Assert.Contains($"using PR 73. Repair commit {firstSha}. Output mismatch.", WriterArguments());
         var repaired = await GitAsync(directory, default, "rev-parse", "HEAD");
         Assert.NotEqual(firstSha, repaired);
         await RestartUntilVerifiedAsync(repaired);

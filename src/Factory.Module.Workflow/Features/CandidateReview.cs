@@ -1,4 +1,5 @@
 using Factory.Infrastructure.Local;
+using Factory.Infrastructure.Persistence;
 using Factory.Module.Execution.Contracts;
 using Factory.Module.Projects.Contracts;
 using Factory.Module.Verification.Contracts;
@@ -28,9 +29,7 @@ internal sealed class CandidateReview(WorkflowDbContext db, IImplementationWorks
 
         var current = await projects.GetCurrentAsync(task.ProjectId, token)
             ?? throw new InvalidOperationException("Project inactive.");
-        work.CandidateSha = sha;
-        work.VerificationVersionId = current.VersionId;
-        task.Status = WorkflowStatus.AwaitingVerification;
+        task.CaptureCandidate(sha, current);
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         return sha;
@@ -59,30 +58,10 @@ internal sealed class CandidateReview(WorkflowDbContext db, IImplementationWorks
     private async Task CheckOneAsync(Guid taskId, Guid attemptId, CancellationToken token)
     {
         // Serialize competing recovery workers without keeping a database transaction open across the build.
-        var key = $"factory.recovered.{attemptId:N}";
-        await db.Database.OpenConnectionAsync(token);
-        try
-        {
-            var claimed = await db.Database.SqlQuery<bool>(
-                $"""SELECT pg_try_advisory_lock(hashtextextended({key}, 0)) AS "Value" """).SingleAsync(token);
-            if (!claimed)
-                return;
-            try
-            {
-                if (await verifier.FindAsync(attemptId, token) != null)
-                    return; // CandidateChecked may still be in the Outbox.
-                await VerifyRecoveredAsync(taskId, attemptId, token);
-            }
-            finally
-            {
-                await db.Database.ExecuteSqlAsync(
-                    $"SELECT pg_advisory_unlock(hashtextextended({key}, 0))", CancellationToken.None);
-            }
-        }
-        finally
-        {
-            await db.Database.CloseConnectionAsync();
-        }
+        await using var claim = await PostgresSessionLock.TryAcquireAsync(db, $"factory.recovered.{attemptId:N}", token);
+        if (claim == null || await verifier.FindAsync(attemptId, token) != null)
+            return; // Another check is active or CandidateChecked is already in the Outbox.
+        await VerifyRecoveredAsync(taskId, attemptId, token);
     }
 
     private async Task VerifyRecoveredAsync(Guid taskId, Guid attemptId, CancellationToken token)
@@ -133,7 +112,7 @@ internal sealed class CandidateReview(WorkflowDbContext db, IImplementationWorks
     {
         var work = task.LatestRequest!;
         var request = new VerificationRequest(task.ProjectId, task.Id, work.AttemptId!.Value,
-            work.VerificationVersionId!.Value, work.CandidateSha!);
+            work.VerificationVersionId!.Value, work.CandidateSha!, new(work.RequirementsVersion!, work.CheckerVersion!));
         await verifier.VerifyAsync(repository, request, token);
     }
 }

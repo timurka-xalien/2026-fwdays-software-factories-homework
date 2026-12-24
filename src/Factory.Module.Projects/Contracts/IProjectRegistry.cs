@@ -25,10 +25,12 @@ public sealed record ProjectSettings(
     int AttemptLimit,
     BillingMode Billing = BillingMode.Subscription,
     QuotaPolicy OnQuotaExhaustion = QuotaPolicy.AskHuman,
-    bool AllowSecondaryMockSubscription = false);
+    bool AllowSecondaryMockSubscription = false,
+    VerificationProfile Verification = VerificationProfile.TwoFileDotnetV1);
 
 public enum BillingMode { Subscription, Api }
 public enum QuotaPolicy { AskHuman, WaitForReset, SwitchProvider, Stop }
+public enum VerificationProfile { TwoFileDotnetV1, Kbd01PublicV1 }
 
 public sealed class ProjectVersionConflictException(Guid projectId)
     : InvalidOperationException($"Project {projectId} has changed. Reload the current configuration before editing.");

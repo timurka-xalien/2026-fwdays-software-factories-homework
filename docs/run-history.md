@@ -243,6 +243,26 @@ A draft number identifies a review across several attempts. A verdict applies on
 
 If HEAD stayed at A, the owner chose to preserve edits and evaluate a retry under current policy. `NoCommit` has no candidate SHA or verification report. The test reduces the limit to one before dispatch. The second continuation records `AttemptLimit` without registering another attempt. A wrong attempt marker instead yields `Uncertain` and a review question.
 
+### Repair feedback
+
+[Reproduce Step 9j](../README.md#check-repair-feedback). Join consecutive rows of `workflow.continuations` by task and attempt number. The first attempt's `verification.reports.candidate_sha` must match the next `execution.cli_runs.starting_sha` for a repair. In the private attempt directory, `request.json` records the rendered arguments. The first request contains no repair instruction. The second names B and restates the public requirement. The diagnostic files stay outside the prompt.
+
+The `wrong-output` marker stays present through both launches. The stand-in changes its output only when it receives the exact instruction for B. A separate compilation case leaves `Message.cs` on disk but outside B. The second request names both public source files. Verification checks the contents of C from a fresh checkout in each case.
+
+A second registration can exist without a corresponding CLI run. If the task tip changes or the failure cannot be confirmed after registration, inspect the recovery question. Repeating the launch request leaves the question unchanged and creates no second request file. The rehearsal offers Stop for this checkpoint.
+
+### Automatic repair
+
+In the [controller restart rehearsal](../README.md#check-automatic-repair), follow the second `workflow.continuations.request_id` into `execution.attempts`. Losing the registration reply leaves the attempt in Execution while Workflow is still `Ready`. The next poll matches the ID and acknowledges the same reservation. Acknowledgement alone gives no proof of a launch.
+
+| What changed after B failed | Evidence for attempt two |
+| --- | --- |
+| Two controllers polled together | One reservation, one launch check and one `cli_runs` row starting at B. The recovered SHA equals C and its report passes. |
+| The limit fell to one before registration | A `Registration` check records `AttemptLimit` with the new settings version. There is no second attempt. |
+| The limit fell after registration | The reservation remains. A `Launch` check records `AttemptLimit` with the new version. No second CLI run or request file exists. |
+
+A separate test simulates the launch window. While the launch session holds its lock, repeated observations leave `Starting` intact and publish no outcome. After session loss without a PID, `IdentityUncertain` leads to a recovery question. No replacement starts.
+
 ### Agreed recovery of uncommitted edits
 
 Once the previous processes have stopped, external effects are reconciled and Workflow authorizes a retry, continue in the existing implementation worktree. The controller leaves the index, modified files and untracked files intact. The next agent inspects the existing changes and previous attempt history before editing. The factory creates no automatic snapshot or checkpoint commit.
@@ -258,6 +278,38 @@ Follow `workflow.continuations.attempt_id` to `verification.reports` and the `Ca
 Each check writes a new JSON file outside both worktrees. PostgreSQL stores the path, SHA-256 digest, identities, verdict and reason. A single save commits the report, EventLog and Outbox. The file write precedes this transaction. A rollback can leave a file and checkout for inspection. Cleanup uses Git without force after a successful save. The tests verify evidence after checkout removal and discard their entire fixture at teardown.
 
 **Limits.** Windows processes share the same identity and Git metadata. The child environment omits controller credentials, but the code still runs with the owner's filesystem and network access. The hash detects changes relative to the stored digest. It does not protect a database or evidence directory that the writer can also modify. Use only the controlled synthetic fixture. Private checks, storage permissions, resource limits and evidence retention need separate validation before live use.
+
+## KBD-01 checker rehearsal
+
+[Reproduce the checker test](../README.md#check-the-kbd-01-contract). Both fixtures use `kbd-01-public/v1` and `kbd-01-utf8/v1`. The first records `Smoke` as `ExactOutput`, then `PreservePrefix` as `OutputMismatch`. The expected bytes decode to `Hello Привет`. The observed bytes decode to `Руддщ Привет`. The second fixture passes all 26 public cases, including empty input with zero output bytes.
+
+The other cases reject a BOM, extra newline, invalid UTF-8, normalized line endings, lost spaces and oversized output. Even correct output with exit code 7 is inconclusive. An unavailable executable or a timeout also gives insufficient evidence. Cancelling the controller aborts the check.
+
+The standalone observations exist only in the test process. The following rehearsal records them for specific commits.
+
+## KBD-01 evidence by commit
+
+[Reproduce the two attempts](../README.md#check-kbd-01-evidence-by-commit). Both use `kbd-01-public/v1` and `kbd-01-utf8/v1`. Follow each attempt to its [Step 8 report](#step-8-verification-evidence). The JSON file contains `request.CandidateSha`, both versions and `result.Observations`. Each observation records the case, verdict, reason, expected bytes and, when available, actual bytes and exit code. JSON encodes byte arrays as Base64, so an empty response is distinguishable from unavailable output.
+
+After both verification processes exit, B still has two observations ending in `OutputMismatch` for `PreservePrefix`. C has 26 passes ending in `ExactOutput`. The two files survive removal of the detached checkouts. Replaying B before delivery leaves one report and one event for that attempt. The test checks both digests, the two event receipts and the final task SHA. D has no report.
+
+The unavailable-commit case records `Inconclusive` with the requested KBD-01 versions and no observations. Replaying that attempt under the default synthetic .NET check is rejected. These are fixture results. Homework evidence still requires a product build.
+
+## Pinned verification
+
+Before any report exists, `ITaskWorkflow.GetAsync` exposes `CandidateSha`, `RequirementsVersion` and `CheckerVersion` for the latest request. For historical attempts inspect `workflow.continuations` by `attempt_id`. Its `verification_version_id` identifies project configuration. The two text columns `requirements_version` and `checker_version` identify what to test and how to test it.
+
+After verification, compare those values with `request.Versions` in the evidence file, the [report](#step-8-verification-evidence) and `CandidateChecked`. A version mismatch during delivery rolls back the Inbox claim. The Outbox event remains available for redelivery. The [test](../tests/Factory.WorkflowTests/PinnedCheckTests.cs) restores the original values and observes one retry from the original failure.
+
+The Workflow migration `PinnedCheckVersions` leaves earlier candidate data intact. A pre-upgrade `AwaitingVerification` task lacks a recorded pair even if a report is in transit. It goes to `NeedsReview` without assigning today's default. Completed tasks retain their status. A schema downgrade drops the columns and cannot reconstruct those inputs.
+
+## Project verification
+
+The Projects migration [VerificationProfile](../src/Factory.Module.Projects/Persistence/Migrations/20261224232056_VerificationProfile.cs) adds `verification_profile` to `projects.configuration_versions`. Older rows receive `TwoFileDotnetV1` for compatibility with the API. This default cannot establish which checks a test controller historically ran. For a captured candidate use its own pinned pair and report.
+
+In the [two-project rehearsal](../README.md#check-project-verification), start from each attempt ID. Both reports cite the same B. Follow `workflow.continuations.verification_version_id` to the project revision used at capture. Compare it with `verdict_version_id`, the revision used to act on the verdict. The keyboard project's B cites KBD-01 at capture and .NET at delivery. Its `PreservePrefix` failure remains available even after C passes under .NET.
+
+For the [repair test](../tests/Factory.WorkflowTests/ProjectVerificationTests.cs), look for `VerificationMismatch` in `workflow.authorization_checks`. The first refusal has stage `Registration` and no attempt ID. After restoring the profile and choosing Recheck, registration succeeds. A second edit causes a refusal at `Launch` with the reserved attempt ID. There is still just one `execution.cli_runs` row for the original writer.
 
 ## First recovery experiment
 

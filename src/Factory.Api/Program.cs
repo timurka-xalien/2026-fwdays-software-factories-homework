@@ -45,13 +45,25 @@ namespace Factory.Api
             if (!string.IsNullOrWhiteSpace(connectionString))
             {
                 builder.Services.AddHostedService<OutboxWorker>();
-                if ((OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) &&
-                    builder.Configuration.GetValue<bool>("Factory:EnableCliRehearsalRecovery"))
+                var mock = builder.Configuration.GetValue<bool>("Factory:EnableMockExecution");
+                var recover = (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) &&
+                    builder.Configuration.GetValue<bool>("Factory:EnableCliRehearsalRecovery");
+                var repairTask = builder.Configuration.GetValue<Guid?>("Factory:CliRepairTaskId");
+                if (repairTask.HasValue)
                 {
-                    builder.Services.AddHostedService<CliRecoveryWorker>();
+                    if (!recover || mock || repairTask == Guid.Empty)
+                        throw new InvalidOperationException(
+                            "CliRepairTaskId requires a task ID with CLI recovery enabled and mock execution disabled.");
+                    ExecutionModule.RequireRehearsalWriter();
+                }
+                if (recover)
+                {
+                    builder.Services.AddHostedService(p =>
+                        new CliRecoveryWorker(p.GetRequiredService<IServiceScopeFactory>(),
+                            p.GetRequiredService<ILogger<CliRecoveryWorker>>(), repairTask));
                     builder.Services.AddHostedService<RecoveredCandidateWorker>();
                 }
-                if (builder.Configuration.GetValue<bool>("Factory:EnableMockExecution"))
+                if (mock)
                     builder.Services.AddHostedService<MockExecutionWorker>();
             }
 

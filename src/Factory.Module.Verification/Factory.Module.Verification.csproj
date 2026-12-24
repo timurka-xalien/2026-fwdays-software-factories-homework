@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Factory.WorkflowTests" />
     <ProjectReference Include="../Factory.Infrastructure/Factory.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Factory.Infrastructure.Local;
 using Factory.Module.Execution.Contracts;
 using Factory.Module.Execution.Persistence;
 
@@ -10,7 +11,7 @@ internal static class ClaudeAdapter
     internal static string Image => Path.Combine(AppContext.BaseDirectory,
         OperatingSystem.IsWindows() ? "Factory.ClaudeStandIn.exe" : "Factory.ClaudeStandIn");
 
-    internal static CliProcess Launch(string directory, CliRun run, MockBillingRoute route)
+    internal static CliProcess Launch(string directory, CliRun run, MockBillingRoute route, SyntheticRepair? repair = null)
     {
         var logs = run.DirectoryPath;
         var withTool = run.Recovery == Reconciliation.ToolPending;
@@ -20,6 +21,17 @@ internal static class ClaudeAdapter
             run.Recovery != null ? $"Prepare the synthetic fixture for attempt {run.AttemptId:N}" : "Inspect the synthetic fixture.";
         if (run.StartingDraftNumber is int number)
             prompt += $" using PR {number}";
+        if (repair != null)
+        {
+            LocalRepository.RequireCommitId(run.StartingSha);
+            var instruction = repair switch
+            {
+                SyntheticRepair.ExactOutput => "Output mismatch. Print exactly ready without a trailing newline.",
+                SyntheticRepair.Compilation => "Compilation failed. Check that Program.cs and Message.cs build together.",
+                _ => throw new ArgumentOutOfRangeException(nameof(repair))
+            };
+            prompt += $". Repair commit {run.StartingSha}. {instruction}";
+        }
         var arguments = $"-p --output-format stream-json --verbose \"{prompt}\"";
         Directory.CreateDirectory(logs);
         using (var request = new FileStream(Path.Combine(logs, "request.json"), FileMode.CreateNew, FileAccess.Write))

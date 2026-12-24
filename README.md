@@ -2,7 +2,7 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-**Step 9i · verifying a completed writer.** The offline CLI reports success twice. The [independent checker](#check-a-completed-writer) rejects the first commit for one extra newline and passes the repair. Both attempts remain recorded as completed.
+**Step 9o · Project verification.** [Two projects on one controller](#check-project-verification) evaluate the same commit. It passes the .NET check and fails the KBD-01 prefix check. An edit changes what the next capture will test. KBD-01 still uses fixed answers. The converter remains for the factory to implement.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
 - [Project memory](docs/memory.md) tracks agreed decisions, open questions and the next step.
@@ -63,7 +63,7 @@ dotnet build Factory.slnx
 dotnet test Factory.slnx --no-build
 ```
 
-Expect twenty-seven passing cases offline with Git on PATH. Four check module visibility, five check persistence, two check messaging, one checks project input and one checks that an omitted answer cannot grant permission. Two check Git workspace reuse and commit IDs. Six exercise the Claude Code preflight using synthetic inputs. Two check the stand-in's environment for each billing method. One checks the surviving writer in a Windows job or Linux session after the CLI exits. One pushes to a disposable bare Git repository and checks the destination. Two check draft identity and a draft disappearing after the launch check. Each visibility test checks that it selected the module's internal context. Seventy-one [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
+Expect 37 passing cases offline with Git on PATH, including ten [KBD-01 checker tests](#check-the-kbd-01-contract). Each visibility test checks that it selected the module's internal context. The 94 [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
 
 To reproduce the control failure, change [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
 
@@ -95,7 +95,7 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 ```
 
-Expect nine architecture, eight messaging, six Projects and seventy-five Workflow tests to pass with no skips. The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
+Expect 131 passes with no skips across Architecture (9), Messaging (8), Projects (7) and Workflow (107). The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
 
 | Interruption or duplicate | Check after recovery |
 | --- | --- |
@@ -206,7 +206,7 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 ```
 
-Look for [CliRehearsalTests](tests/Factory.WorkflowTests/CliRehearsalTests.cs). The test project deploys [Factory.ClaudeStandIn](tests/Factory.ClaudeStandIn/Program.cs) beside the test host. The adapter can launch only this fixed file. It has no provider account, network task, agent tools or real repository. The test starts the API with automatic mock execution disabled and enables `Factory__EnableCliRehearsalRecovery` on restart. The switch is off by default. It enables a startup scan of unfinished runs and a polling worker for recovered verification requests. Neither worker can launch a coding agent.
+Look for [CliRehearsalTests](tests/Factory.WorkflowTests/CliRehearsalTests.cs). The test project deploys [Factory.ClaudeStandIn](tests/Factory.ClaudeStandIn/Program.cs) beside the test host. The adapter can launch only this fixed file. It has no provider account, network task, agent tools or real repository. The test starts the API with automatic mock execution disabled and enables `Factory__EnableCliRehearsalRecovery` on restart. The switch is off by default. It enables a startup scan of unfinished runs and a polling worker for recovered verification requests. Recovery alone never starts a writer.
 
 | Observation | Factory response |
 | --- | --- |
@@ -317,12 +317,45 @@ pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter 'FullyQualifiedNam
 
 | What the writer leaves behind | What the factory does |
 | --- | --- |
-| B prints `ready` followed by a newline | Wait for the independent check. Only `OutputMismatch` triggers retry evaluation. The harness selects the repair for C, which prints exactly `ready` and passes after a controller restart. |
+| B prints `ready` followed by a newline | Wait for the independent check. `OutputMismatch` triggers retry evaluation. The second writer receives the public output requirement. C prints exactly `ready` and passes after a controller restart. |
 | B is correct, then the branch moves to a broken C before event delivery | Verify B. Leave C untouched and unverified. |
 | Only uncommitted changes | Preserve the edits and evaluate a retry. Lowering the limit to one prevents a second attempt. |
 | A commit marked for a different attempt | Keep the completed outcome and pause for review. |
 
-See [how the factory records the two verdicts](docs/run-history.md#completed-writer-evidence). The fixture scripts the correction. It does not yet teach the next agent what failed.
+See [how the factory records the two verdicts](docs/run-history.md#completed-writer-evidence).
+
+## Check repair feedback
+
+Run these six cases with the [disposable PostgreSQL setup](#check-event-delivery), Git and the .NET SDK.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter 'FullyQualifiedName~Repair_feedback_|FullyQualifiedName~Completed_writer_requires_|FullyQualifiedName~Draft_failed_candidate_'
+```
+
+The [tests](tests/Factory.WorkflowTests/CompletedCandidateTests.cs) keep the original defect marker in place for both attempts. A fresh controller can reconstruct the second prompt from the failed report. The stand-in compares the supplied SHA with its checkout before editing. The tests check the complete arguments saved in `request.json`.
+
+| First commit | Public instruction after the failed SHA | Expected repair |
+| --- | --- | --- |
+| Extra newline | Output mismatch. Print exactly ready without a trailing newline. | Replace `WriteLine` with `Write`. |
+| `Message.cs` left untracked | Compilation failed. Check that Program.cs and Message.cs build together. | Include both files in the new commit. |
+
+The [draft case](tests/Factory.WorkflowTests/InterruptedDraftTests.cs) keeps PR #73 through the repair. Three other cases change the branch tip, alter the evidence file or supply an unexpected diagnostic after retry registration. Each leaves a single recovery question and no second CLI run. See [the launch checks](docs/architecture.md#step-9j-repair-feedback) and [the evidence trail](docs/run-history.md#repair-feedback).
+
+## Check automatic repair
+
+Run the [six offline cases](tests/Factory.WorkflowTests/AutomaticRepairTests.cs) with the [disposable PostgreSQL setup](#check-event-delivery), Git and the .NET SDK.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter 'FullyQualifiedName~Automatic_repair_'
+```
+
+The test prepares a failed commit B, then starts two controller hosts against the same pending retry. PostgreSQL holds both polls until they compete for the same task. The controllers register one attempt, start one writer and independently verify C, the direct child of B. A second ready task stays untouched.
+
+The harness supplies `Factory__CliRepairTaskId` for the selected task, enables `Factory__EnableCliRehearsalRecovery` and disables `Factory__EnableMockExecution`. Only the test host ships the stand-in. Keep the pure mock on a separate disposable database because its worker consumes pending work across all tasks.
+
+The other cases cover a lost registration reply, a launch without a saved PID, a reduced limit before or after registration and requests outside the repair scope. See the [control flow](docs/architecture.md#step-9k-automatic-offline-repair) and [evidence](docs/run-history.md#automatic-repair).
 
 ## Check provider authorization
 
@@ -347,6 +380,78 @@ The [billing tests](tests/Factory.WorkflowTests/ProviderAuthorizationTests.cs) e
 **Recheck** retries the safety check on the same pending work. It cannot bypass a conflict or switch a subscription to API-key authentication. **Stop** closes the task. A task paused for conflicting credentials still requires Recheck after the conflict is resolved.
 
 The [CLI launch test](tests/Factory.WorkflowTests/CliAuthorizationTests.cs) introduces a second credential after registration. The first launch creates no process, log directory or CLI row. After the credential conflict is resolved, a valid Recheck lets the same attempt proceed once. See [the audit trail](docs/run-history.md#provider-authorization-evidence). The mock runner never reads real credentials.
+
+## Check the KBD-01 contract
+
+Run from the Git root. The [tests](tests/Factory.WorkflowTests/Kbd01CheckTests.cs) need no database, provider or product checkout.
+
+```powershell
+dotnet build Factory.slnx
+dotnet test tests/Factory.WorkflowTests --no-build --filter FullyQualifiedName~Kbd01CheckTests --logger "console;verbosity=detailed"
+```
+
+Find `Whole_line_response_passes_smoke_but_fails_prefix_then_correct_responses_pass` in the output. The test passes when the [checker](src/Factory.Module.Verification/Features/Kbd01Check.cs) rejects the defective response and accepts the corrected set under the same versions.
+
+| Input | First fixture | Corrected fixture |
+| --- | --- | --- |
+| `Ghbdtn` | `Привет` passes | `Привет` passes |
+| `Hello Ghbdtn` | `Руддщ Привет` fails | `Hello Привет` passes |
+| Remaining 24 public examples | Stopped on the prefix failure | All pass |
+
+The [test executable](tests/Factory.WorkflowTests/Kbd01Responses.cs) reads stdin to EOF and returns fixed answers from the [public examples](docs/KBD-01.md). It implements no keyboard mapping. Other tests change just the output bytes or interrupt the process. See the [result interpretation](docs/run-history.md#kbd-01-checker-rehearsal). This exercise publishes no candidate report.
+
+## Check KBD-01 evidence by commit
+
+Run the [two integration tests](tests/Factory.WorkflowTests/Kbd01CandidateTests.cs) with Git and the [disposable PostgreSQL setup](#check-event-delivery).
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter 'FullyQualifiedName~CandidateReviewTests.Kbd01_'
+```
+
+The harness commits fixed answers in `responses.json` and moves the task branch before each check. Reading the latest branch tip would reverse both results.
+
+| Recorded commit | Branch tip at check time | Expected evidence |
+| --- | --- | --- |
+| B, whole-line response | C, corrected | Smoke passes, then `PreservePrefix` fails |
+| C, corrected | D, whole-line response again | All 26 pass. D stays unverified |
+
+Each verification process exits before Workflow receives the verdict. The test reopens both [evidence files](docs/run-history.md#kbd-01-evidence-by-commit), checks their digests and verifies that the task points to C. A second test requests an unavailable commit and checks that a different checker cannot reuse that report. The temporary repository, evidence and database are removed after the rehearsal.
+
+## Check pinned verification
+
+Use the [migration prerequisites](#check-migration-ownership) and Git. These cases change registration order or the project's choice after capture.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter 'FullyQualifiedName~Pinned_check_|FullyQualifiedName~CandidateReviewTests.Kbd01_'
+```
+
+| At capture | Change before verification | Expected outcome |
+| --- | --- | --- |
+| KBD-01, explicit capture of B | Register the .NET build last on restart | B fails `PreservePrefix` even though C is on the branch |
+| Two-file .NET build, recovered writer | Select KBD-01 for the project | The original commit builds and prints exactly `ready`. One attempt and one verdict |
+
+The [additional cases](tests/Factory.WorkflowTests/PinnedCheckTests.cs) change one recorded version at a time before event delivery, then restore it. Workflow schedules a retry only after both match. An upgrade test verifies that older pending requests without a recorded pair go to `NeedsReview`. See the [evidence fields](docs/run-history.md#pinned-verification).
+
+## Check project verification
+
+Use the [migration prerequisites](#check-migration-ownership) and Git. The [registry](src/Factory.Module.Projects/Contracts/IProjectRegistry.cs) accepts `new ProjectSettings(2, Verification: VerificationProfile.Kbd01PublicV1)` in a test controller with both checks installed. Omitting `Verification` selects `TwoFileDotnetV1`. The API ships only the .NET check.
+
+```powershell
+dotnet build Factory.slnx
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter 'FullyQualifiedName~Project_verification_|FullyQualifiedName~Verification_profile_upgrade_'
+```
+
+The [mixed project test](tests/Factory.WorkflowTests/ProjectVerificationTests.cs) deliberately gives B a working .NET program and an incorrect fixed keyboard response. Both projects capture B. The keyboard project switches to the .NET check before either report exists.
+
+| Candidate | Check recorded at capture | Expected result |
+| --- | --- | --- |
+| B, first project | Two-file .NET | Passes with exactly `ready` |
+| B, keyboard project | KBD-01 | Fails `PreservePrefix` on `Hello Ghbdtn` |
+| C, keyboard project after the edit | Two-file .NET | Passes the build and output check. The keyboard defect is still present. |
+
+Two CLI cases cover an edit before reconciliation and a change before registration or launch of a repair. A fourth case upgrades a populated Projects database. See [how to trace the decisions](docs/run-history.md#project-verification).
 
 ## Check launch environment
 

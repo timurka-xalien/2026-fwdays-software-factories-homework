@@ -11,9 +11,11 @@ using static Factory.Infrastructure.Local.LocalRepository;
 
 namespace Factory.Module.Verification.Features;
 
-internal sealed class CandidateVerifier(VerificationDbContext db, ISyntheticCheck check,
+internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<ISyntheticCheck> checks,
     ILogger<CandidateVerifier> logger) : ICandidateVerifier
 {
+    private readonly Dictionary<CheckVersions, ISyntheticCheck> installed = checks.ToDictionary(check => check.Versions);
+
     public Task<VerificationReport?> FindAsync(Guid attemptId, CancellationToken token)
         => db.Reports.AsNoTracking().SingleOrDefaultAsync(r => r.AttemptId == attemptId, token);
 
@@ -21,10 +23,15 @@ internal sealed class CandidateVerifier(VerificationDbContext db, ISyntheticChec
         CancellationToken token)
     {
         RequireCommitId(request.CandidateSha);
+        if (!installed.TryGetValue(request.Versions, out var check))
+            throw new InvalidOperationException("No checker registered for the captured versions.");
+
         if (await FindAsync(request.AttemptId, token) is { } existing)
         {
             if (existing.ProjectId != request.ProjectId || existing.TaskId != request.TaskId ||
-                existing.CandidateSha != request.CandidateSha || existing.ConfigurationVersionId != request.ConfigurationVersionId)
+                existing.CandidateSha != request.CandidateSha || existing.ConfigurationVersionId != request.ConfigurationVersionId ||
+                existing.RequirementsVersion != request.Versions.RequirementsVersion ||
+                existing.CheckerVersion != request.Versions.CheckerVersion)
                 throw new InvalidOperationException("Attempt already checked with different inputs.");
             return existing;
         }
@@ -80,7 +87,7 @@ internal sealed class CandidateVerifier(VerificationDbContext db, ISyntheticChec
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            request, SyntheticCheck.RequirementsVersion, SyntheticCheck.CheckerVersion, result
+            request, request.Versions.RequirementsVersion, request.Versions.CheckerVersion, result
         });
         await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         {
@@ -88,8 +95,8 @@ internal sealed class CandidateVerifier(VerificationDbContext db, ISyntheticChec
             file.Flush(flushToDisk: true);
         }
         var report = new VerificationReport(request.AttemptId, request.ProjectId, request.TaskId,
-            request.ConfigurationVersionId, request.CandidateSha, SyntheticCheck.RequirementsVersion,
-            SyntheticCheck.CheckerVersion, result.Verdict, result.Reason, DateTimeOffset.UtcNow, path,
+            request.ConfigurationVersionId, request.CandidateSha, request.Versions.RequirementsVersion,
+            request.Versions.CheckerVersion, result.Verdict, result.Reason, DateTimeOffset.UtcNow, path,
             Convert.ToHexString(SHA256.HashData(bytes)));
         try
         {

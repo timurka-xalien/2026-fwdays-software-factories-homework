@@ -23,17 +23,25 @@ if (args is ["--fixture-writer", var attempt] && Guid.TryParseExact(attempt, "N"
             return 3;
         await Task.Delay(50);
     }
-    WriteCandidate(writerAttempt);
+    WriteCandidate(writerAttempt, Environment.GetEnvironmentVariable("FACTORY_FIXTURE_REPAIR"));
     return 0;
 }
 
 if (args is not ["-p", "--output-format", "stream-json", "--verbose", var prompt])
     return 2;
 
+string? feedback = null;
+if (prompt.Split(". Repair commit ") is [var original, var repair])
+{
+    prompt = original;
+    feedback = repair;
+}
+
 const string toolPrefix = "Delegate the synthetic fixture for attempt ";
 if (prompt.StartsWith(toolPrefix, StringComparison.Ordinal) &&
     Guid.TryParseExact(prompt[toolPrefix.Length..], "N", out var toolAttempt))
 {
+    Environment.SetEnvironmentVariable("FACTORY_FIXTURE_REPAIR", feedback);
     using var writer = FixtureWriter.Start(toolAttempt);
     Console.WriteLine(JsonSerializer.Serialize(new
     {
@@ -69,7 +77,7 @@ if (candidate ? !Guid.TryParseExact(prompt[prefix.Length..], "N", out attemptId)
 // In push mode the controller can die after the remote update but before any result record.
 if (push)
 {
-    WriteCandidate(attemptId);
+    WriteCandidate(attemptId, feedback);
     if (!File.Exists("skip-push") && !File.Exists("edits-only"))
     {
         using var repo = new Repository(Environment.CurrentDirectory);
@@ -118,7 +126,7 @@ if (File.Exists("hold"))
 if (candidate)
 {
     if (!push)
-        WriteCandidate(attemptId);
+        WriteCandidate(attemptId, feedback);
     if (!File.Exists("report-success"))
         return 4; // Interrupted fixtures exit after writing, without emitting a result.
 }
@@ -127,15 +135,24 @@ if (!File.Exists("torn"))
     Console.WriteLine();
 return File.Exists("fail") ? 1 : 0;
 
-static void WriteCandidate(Guid attemptId)
+static void WriteCandidate(Guid attemptId, string? feedback)
 {
-    File.WriteAllText("Program.cs", File.Exists("wrong-output")
+    using var repo = new Repository(Environment.CurrentDirectory);
+    var sha = repo.Head.Tip.Sha;
+    var fixOutput = feedback == $"{sha}. Output mismatch. Print exactly ready without a trailing newline.";
+    var fixBuild = feedback == $"{sha}. Compilation failed. Check that Program.cs and Message.cs build together.";
+    if (feedback != null && !fixOutput && !fixBuild)
+        throw new InvalidOperationException("Unexpected repair request or changed checkout.");
+
+    File.WriteAllText("Program.cs", File.Exists("wrong-output") && !fixOutput
         ? "System.Console.WriteLine(Message.Text);" : "System.Console.Write(Message.Text);");
     File.WriteAllText("Message.cs", "static class Message { public const string Text = \"ready\"; }");
     if (!File.Exists("edits-only"))
     {
-        using var repo = new Repository(Environment.CurrentDirectory);
-        Commands.Stage(repo, new[] { "Program.cs", "Message.cs" });
+        if (File.Exists("missing-source") && !fixBuild)
+            Commands.Stage(repo, "Program.cs");
+        else
+            Commands.Stage(repo, new[] { "Program.cs", "Message.cs" });
         var author = new Signature("Fixture", "fixture@example.invalid", DateTimeOffset.UtcNow);
         var marker = File.Exists("unrelated") ? Guid.NewGuid() : attemptId;
         repo.Commit($"Synthetic change\n\nFactory-Attempt: {marker:N}", author, author);

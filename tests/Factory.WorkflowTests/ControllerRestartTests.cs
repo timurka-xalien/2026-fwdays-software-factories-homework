@@ -21,10 +21,26 @@ public class ControllerRestartTests : PostgresScenario
             "--urls=http://127.0.0.1:0", $"--ConnectionStrings:Factory={connection}"]);
 
     // Entry point of the test executable only. No test routes or startup commands in the API.
-    public static async Task Main()
+    public static async Task Main(string[] args)
     {
+        if (args is ["--kbd-response", var fixture])
+        {
+            Environment.ExitCode = await Kbd01Responses.WriteAsync(fixture);
+            return;
+        }
+        if (args is ["--kbd-file", var path])
+        {
+            Environment.ExitCode = await Kbd01Responses.WriteAsync("file", path);
+            return;
+        }
+
         var connection = Environment.GetEnvironmentVariable("FACTORY_RESTART_DATABASE")
             ?? throw new InvalidOperationException("Run the restart test via the PostgreSQL rehearsal.");
+        if (args is ["--kbd-verify", var root, var taskId])
+        {
+            await CandidateReviewTests.CheckKbdAsync(connection, new LocalRepository(root), Guid.Parse(taskId));
+            return;
+        }
         var quota = Environment.GetEnvironmentVariable("FACTORY_RESTART_SCENARIO") == "quota";
         await using var app = BuildController(connection, quota);
         await app.StartAsync();

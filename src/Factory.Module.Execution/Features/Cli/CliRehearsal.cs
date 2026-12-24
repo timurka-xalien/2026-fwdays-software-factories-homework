@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Factory.Infrastructure.Local;
 using Factory.Infrastructure.Messaging;
+using Factory.Infrastructure.Persistence;
 using Factory.Module.Execution.Contracts;
 using Factory.Module.Execution.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -38,11 +39,15 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
                          select r).SingleOrDefaultAsync(token);
         return run switch
         {
-            { Recovery: Reconciliation.Candidate, RecoveredSha: not null } or
-            { Recovery: Reconciliation.NoCommit, RecoveredSha: null } => new(run.RepositoryRoot, run.RecoveredSha),
+            { Recovery: Reconciliation.Candidate, RecoveredSha: not null } =>
+                new(run.RepositoryRoot, run.RecoveredSha, run.Publication == null && run.Draft == null &&
+                    run.State is not (CliState.ToolExited or CliState.ToolTimedOut)),
+            { Recovery: Reconciliation.NoCommit, RecoveredSha: null } => new(run.RepositoryRoot, null, false),
             _ => null
         };
     }
+
+    private static string LaunchKey(Guid id) => $"factory.launch.{id:N}";
 
     private async Task StartAsync(Guid attemptId, LocalRepository repository, DateTimeOffset deadline,
         Reconciliation? recovery, CancellationToken token, RemoteAction remoteAction = RemoteAction.None)
@@ -51,6 +56,12 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
             throw new PlatformNotSupportedException();
         if (deadline <= DateTimeOffset.UtcNow)
             throw new ArgumentOutOfRangeException(nameof(deadline));
+
+        // The claim must commit before process creation. Keep competing launches out of the
+        // checkout and let a startup scan distinguish an active launch from an abandoned claim.
+        await using var launching = await PostgresSessionLock.TryAcquireAsync(db, LaunchKey(attemptId), token);
+        if (launching == null)
+            return;
 
         var attempt = await db.Attempts.AsNoTracking().SingleAsync(a => a.Id == attemptId, token);
         // A duplicate invocation must not reopen an active writer's checkout.
@@ -72,15 +83,15 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
             throw new InvalidOperationException("This rehearsal requires a fixture without remotes.");
         if (recovery != null && await LocalRepository.GitAsync(directory, token, "diff", "--cached", "--name-only") != "")
             throw new InvalidOperationException("Candidate rehearsal requires an empty index diff.");
-        MockBillingRoute? route;
+        AttemptLaunch? launch;
         await using (var claim = await db.Database.BeginTransactionAsync(token))
         {
             // Serialize with the pure mock. Once committed, even an empty PID slot precludes another launch.
             var pending = await LockAttemptAsync(attemptId, token);
             if (pending.Outcome != null || await db.CliRuns.AnyAsync(r => r.AttemptId == attemptId, token))
                 return;
-            route = await gate.AuthorizeAsync(pending.ToContract(), token);
-            if (route == null)
+            launch = await gate.AuthorizeAsync(pending.ToContract(), recovery == null ? null : sha, token);
+            if (launch == null)
                 return;
             db.CliRuns.Add(new CliRun
             {
@@ -95,7 +106,7 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
             await db.SaveChangesAsync(token);
             await claim.CommitAsync(token);
         }
-        await MonitorAsync(attemptId, directory, route, token);
+        await MonitorAsync(attemptId, directory, launch, token, launching);
     }
 
     private async Task<int?> StartingDraftAsync(LocalRepository repository, Guid taskId, string? remoteStart,
@@ -123,7 +134,7 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
         {
             await using var scope = scopes.CreateAsyncScope();
             var recovery = scope.ServiceProvider.GetRequiredService<CliRehearsal>();
-            await recovery.MonitorAsync(id, launchDirectory: null, route: null, token);
+            await recovery.MonitorAsync(id, launchDirectory: null, launch: null, token);
         }));
     }
 
@@ -135,7 +146,8 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
             """).SingleAsync(token);
     }
 
-    private async Task MonitorAsync(Guid id, string? launchDirectory, MockBillingRoute? route, CancellationToken token)
+    private async Task MonitorAsync(Guid id, string? launchDirectory, AttemptLaunch? launch, CancellationToken token,
+        PostgresSessionLock? launching = null)
     {
         CliProcess? agent = null;
         try
@@ -151,10 +163,13 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
                     var run = await db.CliRuns.SingleAsync(r => r.AttemptId == id, token);
                     if (run.State == CliState.Starting)
                     {
-                        if (launchDirectory == null || route == null)
+                        if (launchDirectory != null && launch != null)
+                            agent = Launch(run, launchDirectory, launch);
+                        else if (await db.Database.SqlQuery<bool>(
+                            $"""SELECT pg_try_advisory_xact_lock(hashtextextended({LaunchKey(id)}, 0)) AS "Value" """)
+                            .SingleAsync(token))
                             run.State = CliState.IdentityUncertain;
-                        else
-                            agent = Launch(run, launchDirectory, route.Value);
+                        // Otherwise the launching session still owns this claim. Recheck on the next poll.
                     }
                     else if (run.State == CliState.Running)
                     {
@@ -172,7 +187,7 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
                     if (run.State == CliState.WaitingForTool)
                         run.State = ObserveTool(run);
 
-                    if (run.State is not (CliState.Running or CliState.WaitingForTool))
+                    if (run.State is not (CliState.Starting or CliState.Running or CliState.WaitingForTool))
                     {
                         if (run.Recovery is Reconciliation.Pending or Reconciliation.ToolPending)
                             await ReconcileAsync(attempt, run, token);
@@ -191,6 +206,12 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
                     if (attempt.Outcome != null)
                         return;
                 }
+                if (launching != null)
+                {
+                    // The durable PID now protects the checkout. Return the connection before waiting.
+                    await launching.DisposeAsync();
+                    launching = null;
+                }
                 await Task.Delay(150, token);
             }
         }
@@ -201,7 +222,7 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
         }
     }
 
-    private static CliProcess? Launch(CliRun run, string directory, MockBillingRoute route)
+    private static CliProcess? Launch(CliRun run, string directory, AttemptLaunch launch)
     {
         if (run.Deadline <= DateTimeOffset.UtcNow)
         {
@@ -212,7 +233,7 @@ internal sealed class CliRehearsal(ExecutionDbContext db, IImplementationWorkspa
         CliProcess? agent = null;
         try
         {
-            agent = ClaudeAdapter.Launch(directory, run, route);
+            agent = ClaudeAdapter.Launch(directory, run, launch.Route, launch.Repair);
             (run.CreationFileTime, run.ImagePath) = agent.Identity();
             run.Pid = agent.Pid;
             run.State = CliState.Running;

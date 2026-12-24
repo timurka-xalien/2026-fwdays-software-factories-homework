@@ -15,4 +15,4 @@ public interface ICliRehearsal
 }
 
 // Null result means unresolved ownership. A reconciled attempt with no SHA left no new commit.
-public sealed record ReconciledAttempt(string RepositoryRoot, string? CandidateSha);
+public sealed record ReconciledAttempt(string RepositoryRoot, string? CandidateSha, bool LocalWriter);

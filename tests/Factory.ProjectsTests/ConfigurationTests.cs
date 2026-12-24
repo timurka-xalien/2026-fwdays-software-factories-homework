@@ -1,6 +1,7 @@
 using Factory.Module.Projects;
 using Factory.Module.Projects.Contracts;
 using Factory.Tests;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
@@ -11,6 +12,37 @@ public class ConfigurationTests : PostgresScenario
 {
     private ServiceProvider OpenRegistry() =>
         new ServiceCollection().AddProjects(ConnectionString).BuildServiceProvider(validateScopes: true);
+
+    [PostgresFact]
+    public async Task Verification_profile_upgrade_retains_old_versions_and_allows_an_explicit_change()
+    {
+        var services = new ServiceCollection().AddProjects(ConnectionString);
+        var context = Assert.Single(services.Select(s => s.ServiceType), t => t.Name == "ProjectsDbContext");
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var db = (DbContext)scope.ServiceProvider.GetRequiredService(context);
+        await db.Database.MigrateAsync("MockPermission");
+        var project = Guid.NewGuid();
+        var version = Guid.NewGuid();
+        await ExecuteAsync($"""
+            INSERT INTO projects.projects (id, name) VALUES ('{project}', 'Legacy');
+            INSERT INTO projects.configuration_versions
+                (id, project_id, revision, attempt_limit, billing, on_quota_exhaustion, allow_secondary_mock_subscription)
+            VALUES ('{version}', '{project}', 1, 3, 'Subscription', 'AskHuman', true);
+            """);
+        await db.Database.MigrateAsync();
+        var projects = scope.ServiceProvider.GetRequiredService<IProjectRegistry>();
+        var before = (await projects.GetCurrentAsync(project))!;
+        Assert.Equal(version, before.VersionId);
+        Assert.Equal(new ProjectSettings(3, AllowSecondaryMockSubscription: true), before.Settings);
+        Assert.Equal(VerificationProfile.TwoFileDotnetV1, before.Settings.Verification);
+        var next = await projects.UpdateSettingsAsync(project, version,
+            before.Settings with { Verification = VerificationProfile.Kbd01PublicV1 });
+        Assert.Equal(2, next.Revision);
+        Assert.Equal(VerificationProfile.Kbd01PublicV1, next.Settings.Verification);
+        Assert.Equal(next, await projects.GetCurrentAsync(project));
+        Assert.Equal(before, await projects.GetVersionAsync(project, version));
+    }
 
     [PostgresFact]
     public async Task Restoring_values_creates_a_new_version_and_preserves_the_intervening_decision_inputs()

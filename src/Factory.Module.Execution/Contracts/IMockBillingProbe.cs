@@ -13,8 +13,13 @@ public sealed record MockBillingEvidence(
 
 public enum MockBillingRoute { Subscription = 1, ApiKey }
 
+// Only fixed, public instructions can cross into the writer's prompt.
+public enum SyntheticRepair { Compilation = 1, ExactOutput }
+
+public sealed record AttemptLaunch(MockBillingRoute Route, SyntheticRepair? Repair = null);
+
 // The caller holds the attempt lock. A positive decision applies only to the immediate launch.
 public interface IAttemptLaunchGate
 {
-    Task<MockBillingRoute?> AuthorizeAsync(RegisteredAttempt attempt, CancellationToken token);
+    Task<AttemptLaunch?> AuthorizeAsync(RegisteredAttempt attempt, string? writerStartingSha, CancellationToken token);
 }

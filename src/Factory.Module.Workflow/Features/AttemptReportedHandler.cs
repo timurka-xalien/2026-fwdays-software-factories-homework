@@ -46,9 +46,7 @@ internal sealed class AttemptReportedHandler(IProjectRegistry projects, ICliRehe
                 {
                     // Persist the request with the Inbox claim. A restart must never recapture a moving branch.
                     work.Reaction = Reaction.VerifyRecovered;
-                    work.CandidateSha = sha;
-                    work.VerificationVersionId = current.VersionId;
-                    task.Status = WorkflowStatus.AwaitingVerification;
+                    task.CaptureCandidate(sha, current);
                     break;
                 }
                 if (recovery != null)

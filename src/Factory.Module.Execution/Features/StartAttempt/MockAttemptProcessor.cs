@@ -40,11 +40,11 @@ internal sealed class MockAttemptProcessor(ExecutionDbContext db, IAgentRunner r
             return;
 
         var registered = attempt.ToContract();
-        if (await gate.AuthorizeAsync(registered, token) is not { } route)
+        if (await gate.AuthorizeAsync(registered, writerStartingSha: null, token) is not { } launch)
             return;
 
         // Only a side-effect-free mock can run inside this transaction.
-        var outcome = runner.Run(registered, route);
+        var outcome = runner.Run(registered, launch.Route);
         if (!Enum.IsDefined(outcome))
             throw new InvalidOperationException("Unknown runner outcome.");
         attempt.Outcome = outcome;

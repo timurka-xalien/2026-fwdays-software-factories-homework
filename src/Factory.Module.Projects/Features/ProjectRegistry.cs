@@ -85,7 +85,8 @@ internal sealed class ProjectRegistry(ProjectsDbContext db) : IProjectRegistry
             AttemptLimit = settings.AttemptLimit,
             Billing = settings.Billing,
             OnQuotaExhaustion = settings.OnQuotaExhaustion,
-            AllowSecondaryMockSubscription = settings.AllowSecondaryMockSubscription
+            AllowSecondaryMockSubscription = settings.AllowSecondaryMockSubscription,
+            Verification = settings.Verification
         };
         db.Versions.Add(version);
         return version;
@@ -97,5 +98,7 @@ internal sealed class ProjectRegistry(ProjectsDbContext db) : IProjectRegistry
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(settings.AttemptLimit);
         if (!Enum.IsDefined(settings.Billing) || !Enum.IsDefined(settings.OnQuotaExhaustion))
             throw new ArgumentException("Unknown billing mode or quota policy.", nameof(settings));
+        if (!Enum.IsDefined(settings.Verification))
+            throw new ArgumentException("Unknown verification profile.", nameof(settings));
     }
 }

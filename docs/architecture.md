@@ -148,7 +148,7 @@ On startup, reconcile unfinished attempts before scheduling replacements. Resume
 The owner selected line-delimited `stream-json` for the offline rehearsal. The [adapter](../src/Factory.Module.Execution/Features/Cli/ClaudeAdapter.cs) uses the [Claude Code print and output flags](https://code.claude.com/docs/en/cli-reference) with a fixed synthetic prompt. Its executable is always the test project's local stand-in. The adapter understands just the fixture's messages. The test never invokes Claude or reads provider credentials.
 
 1. Workflow dispatches a normal synthetic registration. The harness explicitly selects the [CLI rehearsal](../src/Factory.Module.Execution/Contracts/ICliRehearsal.cs) for that ID with the mock worker off. Both processors lock the same attempt. Committing a `Starting` row in `execution.cli_runs` prevents another claim, including a pure mock.
-2. Only the original caller may create the process. A second transaction protects launch and identity capture. If it rolls back after process creation, the original claim still exists. Recovery can see `Starting` but cannot safely infer whether a process started. It requests a review.
+2. Only the original caller may create the process. A second transaction protects launch and identity capture. If it rolls back after process creation, the original claim still exists. Recovery waits while the [launch session](#step-9k-automatic-offline-repair) holds the claim. An abandoned `Starting` row requires review because a process might have started.
 3. The [Windows launcher](../src/Factory.Module.Execution/Features/Cli/WindowsAgent.cs) creates a detached process with a [handle list and child-process restriction](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute). It supplies direct file handles and an explicit environment containing only SystemRoot and the synthetic billing route. The original inspection and in-process candidate modes need no descendants. This limit would prevent a real agent from starting Git. Same-user files and network access remain unprotected.
 4. Execution releases the lock between observations. On restart the [opt-in worker](../src/Factory.Api/CliRecoveryWorker.cs) scans unfinished runs and monitors them in separate scopes. It reopens each PID, checks the OS start stamp and image path against the saved identity and the fixed fixture path, and uses that handle for exit and deadline checks. The [checkpoint](run-history.md#offline-cli-checkpoint) explains record boundaries.
 5. The final observation, attempt outcome, Outbox and EventLog commit together. In inspection mode, a successful result, exit zero and unchanged branch and SHA lead to `MockCompleted`. An interrupted inspection on an active project opens a recovery question. Only Stop is supported in this slice. It ends the task without signalling a possible unrelated writer. No answer can launch a replacement while external effects remain unresolved.
@@ -200,7 +200,7 @@ The diagnostic has no selected project or account binding and cannot satisfy the
 
 The owner chooses which provider account to use. The factory never captures an account ID, pins a reservation to an identity or compares users across launches. A different user under the same billing method causes no pause. The owner is responsible for which account receives project data and charges.
 
-The synthetic `Primary` and `Secondary` slots select the configured provider for the quota exercise. The [launch gate](../src/Factory.Module.Workflow/Features/ProviderAuthorization.cs) checks the current project mode and credential method for the requested slot. A report for a different slot cannot establish the method for this one. Subscription and API-key authentication remain mutually exclusive.
+The synthetic `Primary` and `Secondary` slots select the configured provider for the quota exercise. The [launch gate](../src/Factory.Module.Workflow/Features/AttemptLaunchGate.cs) checks the current project mode and credential method for the requested slot. A report for a different slot cannot establish the method for this one. Subscription and API-key authentication remain mutually exclusive.
 
 The [Windows launcher](../src/Factory.Module.Execution/Features/Cli/WindowsAgent.cs) supplies the authorized method in `FACTORY_MOCK_ROUTE` and retains `SystemRoot`. The [stand-in](../tests/Factory.ClaudeStandIn/Program.cs) reports that method in its first complete record. The test can observe the route without accessing any credentials. Recovery continues to check the operating system process identity, task workspace and Git evidence independently of provider login.
 
@@ -255,6 +255,30 @@ The optional `AttemptReported.ExpectsCandidate` flag comes from the launch mode.
 
 The existing `VerifyRecovered` reaction means the SHA came from Execution's durable observation. Both outcomes reuse the [Step 9b worker](#step-9b-interrupted-candidates), lock and evidence checks. Only the matching independent verdict can advance the task to `Verified`. The [two-attempt rehearsal](../README.md#check-a-completed-writer) explicitly launches the repair after Workflow authorizes registration.
 
+#### Step 9j repair feedback
+
+The [launch gate](../src/Factory.Module.Workflow/Features/AttemptLaunchGate.cs) combines two decisions under the Workflow task lock. Provider authorization checks the current settings and credentials. For a writer following a checked candidate, Workflow also checks whether the previous failure applies to this checkout. Only the immediately preceding continuation on this task can supply feedback. An inspection, a pure mock or a retry after no commit receives no repair instruction.
+
+For example, B failed the exact output check. A new controller receives the starting SHA from Execution. Workflow matches it to B, loads the report by the previous attempt ID, checks project, task, verification configuration, verdict and versions, and asks Verification to recheck the evidence digest. A changed tip, missing evidence or unrecognized failure triggers the existing recovery question. Authorization of the provider alone cannot start the repair.
+
+Workflow maps the two known failures of `synthetic-output/v1` and `two-file-dotnet/v1` to an enum owned by Execution. The [adapter](../src/Factory.Module.Execution/Features/Cli/ClaudeAdapter.cs) renders fixed public text and the full starting SHA. No diagnostic string, private example or evidence path enters the prompt. This limits the information conveyed in the request. Same-user filesystem access remains a separate isolation concern.
+
+The stand-in checks B again before writing. Its marked child C still needs its own independent build and output check. The [feedback tests](../README.md#check-repair-feedback) explicitly invoke each launch.
+
+#### Step 9k automatic offline repair
+
+The [recovery worker](../src/Factory.Api/CliRecoveryWorker.cs) finishes its startup scan before polling for a repair. The test host must supply `Factory:CliRepairTaskId` alongside recovery, with the pure mock disabled. The API checks for the fixed stand-in before starting any worker. With no selected task the worker exits after recovery. The independent verification worker continues to poll.
+
+For example, B prints an extra newline. Verification publishes `Failed`. Workflow consumes the verdict and schedules attempt two. The controller stops. On restart the following steps use only the saved state and the selected task ID.
+
+1. The [dispatcher](../src/Factory.Module.Workflow/Features/ContinuationDispatcher.cs) locks that task. It requires the immediately preceding attempt to have a reconciled local candidate, matching SHA and a processed verdict. The automatic path excludes first attempts, pure mocks, edits without a commit, tool runs, pushes and drafts.
+2. For `Ready`, Workflow looks up any registration by request ID before checking whether it can create one. For `AwaitingOutcome`, it reuses the acknowledged attempt. Workflow releases its task lock before calling Execution. This lets Execution call the launch gate under the same task lock.
+3. Execution takes an [advisory lock](../src/Factory.Infrastructure/Persistence/PostgresSessionLock.cs) for the attempt before opening the checkout. The gate checks current authorization, the starting SHA and the failed report. The rehearsal grants each new attempt one minute. The committed `Starting` row prevents duplicate launches even if the controller dies.
+4. A competing startup scan can see `Starting` between the claim and PID commits. It tries the same lock without waiting inside the transaction. A busy lock means it should observe again. A free lock with no saved identity means the claim was abandoned. Pause for review, leaving any possible writer alone. The launcher releases the session lock after recording identity, before waiting for the process.
+5. The existing outcome and verification workers handle C. A pass ends the loop. A new failed verdict schedules another evaluation against current settings. The task ID never overrides the attempt limit.
+
+The [test setup](../README.md#check-automatic-repair) uses one trusted fixture database. The configuration check prevents mixing the two workers in a single host. It cannot stop a separate host running the pure mock against that database.
+
 ### Factory.Module.Verification
 
 Verification selects the applicable checks, evaluates build and test results against the requirements, preserves evidence and issues a verdict. Each report identifies the exact commit SHA, the requirements version and the check suite version. Workflow uses the verdict to decide what happens next.
@@ -276,6 +300,45 @@ The owner selected a factory-owned build and exact output check for the rehearsa
 3. [Workflow's subscriber](../src/Factory.Module.Workflow/Features/CandidateCheckedHandler.cs) matches the pending attempt, SHA, configuration and report to the event, then reads current project settings and checks evidence integrity. A pass sets `Verified` for the recorded commit. A failure schedules work for the usual dispatch checks. Inconclusive results or lost evidence put the task in `NeedsReview`. An inactive project blocks progress. Neither a merge nor another model call follows from a pass.
 
 These are explicit in-process rehearsal calls. The registered project has no repository binding or configurable checker yet. The caller supplies the controlled repository. There is one automatic report per attempt. Step 9b adds automatic checks for interrupted synthetic candidates. Deliberate rechecks, a review resolution command and live CLI recovery remain future work.
+
+#### Step 9l offline KBD-01 checker
+
+[Verification](../src/Factory.Module.Verification/Features/Kbd01Check.cs) owns the expected bytes for 26 distinct [public examples](KBD-01.md). The [test executable](../tests/Factory.WorkflowTests/Kbd01Responses.cs) holds separate fixed responses. It receives a fixture selector and the input stream. No expected output, case name or verdict is sent to it.
+
+Each example starts a fresh process. The checker writes UTF-8 bytes without a BOM, closes stdin and drains stdout and stderr separately. It compares raw stdout after exit. A reader that trims text or consumes a BOM could hide a defect. The checker stops on the first failure or inconclusive observation, preserving the preceding passes.
+
+This internal rehearsal assumes a trusted childless executable. Each invocation gets 15 seconds by default. All expected answers fit in 256 bytes. Excess output is drained and discarded. A zero exit with excess output fails. A missing process, I/O failure, timeout or nonzero exit is inconclusive, following the synthetic run policy. Caller cancellation propagates. These limits apply only to the fixture.
+
+The [standalone probe](run-history.md#kbd-01-checker-rehearsal) has no candidate SHA and cannot publish a verdict on its own.
+
+#### Step 9m KBD-01 evidence by commit
+
+The [integration test](../tests/Factory.WorkflowTests/Kbd01CandidateTests.cs) uses the Step 8 capture and delivery path. It registers a [test-only checker adapter](../tests/Factory.WorkflowTests/Kbd01Responses.cs) that passes the path of `responses.json` in the detached checkout to a trusted test executable. Git supplies only response data. Verification owns the expected bytes. The API still registers the two-file .NET build. No product code runs and no automatic writer receives KBD-01 feedback.
+
+[CandidateVerifier](../src/Factory.Module.Verification/Features/CandidateVerifier.cs) takes both versions from the selected check, even if Git cannot create a checkout. Replaying a completed check requires the same project, task, attempt, configuration, SHA and both versions. Looking up an old report by attempt ID remains possible after a checker change.
+
+In the rehearsal the branch moves to C before B is checked, then to D before C is checked. These moves deliberately test what Verification reads. The harness supplies the commits and explicitly dispatches a second mock attempt. It makes no claim about which writer produced the fix. Each verifier exits after committing the report and event. A fresh Workflow scope consumes the durable event and checks the [evidence](run-history.md#kbd-01-evidence-by-commit) before applying the verdict.
+
+#### Step 9n Pinned verification
+
+Assume a fully configured factory with all required checks installed. Both [explicit capture](../src/Factory.Module.Workflow/Features/CandidateReview.cs) and [CLI reconciliation](../src/Factory.Module.Workflow/Features/AttemptReportedHandler.cs) call `CaptureCandidate`. Workflow saves the commit SHA, configuration version, requirements version and checker version with `AwaitingVerification`. The CLI path commits the Inbox receipt with that change. Repeating capture keeps the original inputs.
+
+For example, B needs the public KBD-01 rules and UTF-8 checker. After a restart the project might select the two-file .NET fixture. [Verification](../src/Factory.Module.Verification/Features/CandidateVerifier.cs) looks up B's saved pair among the installed checks before creating a worktree. A later selection cannot change B's acceptance criteria. Duplicate keys fail registration resolution and an unknown pair cannot fall back to another checker. There is no separate installation or waiting workflow.
+
+The [verdict handler](../src/Factory.Module.Workflow/Features/CandidateCheckedHandler.cs) compares the saved pair with the message and report. Workflow still reads current project settings when acting on a verdict. Version labels identify trusted registered checks and do not attest to their binaries. See the [restart rehearsal](../README.md#check-pinned-verification).
+
+#### Step 9o Project verification
+
+[Projects](../src/Factory.Module.Projects/Contracts/IProjectRegistry.cs) stores a named verification profile in each configuration revision. [Workflow](../src/Factory.Module.Workflow/Persistence/WorkflowTask.cs) maps the profile to a [version pair owned by Verification](../src/Factory.Module.Verification/Contracts/ICandidateVerifier.cs) at capture. This keeps Projects independent of installed implementations and prevents project settings from supplying executable commands. Registration order has no role in the decision.
+
+| Profile | Requirements | Checker | Where installed |
+| --- | --- | --- | --- |
+| `TwoFileDotnetV1` | `synthetic-output/v1` | `two-file-dotnet/v1` | API and test controller |
+| `Kbd01PublicV1` | `kbd-01-public/v1` | `kbd-01-utf8/v1` | Test controller with the fixed response adapter |
+
+For a CLI writer, Execution can discover a commit before Workflow consumes `AttemptReported`. Workflow uses the settings it reads when handling that event. A later edit applies to the next capture. In the [two-project example](../README.md#check-project-verification), C earns a .NET pass while the prefix defect remains. Interpret `Verified` with its SHA and both versions. Comparing repair quality requires the same checks on both candidates.
+
+Both fixtures can report `OutputMismatch`. Only a failed two-file check can supply a .NET repair instruction. The [automatic dispatcher](../src/Factory.Module.Workflow/Features/ContinuationDispatcher.cs) filters by the previous pair, then requires the .NET profile on new registration. The [launch gate](../src/Factory.Module.Workflow/Features/AttemptLaunchGate.cs) requires it again for any synthetic writer. A mismatch uses the existing Configuration question with Recheck or Stop. An already registered attempt survives a recheck. The pure mock and read-only inspection do not write files and have no profile restriction.
 
 ## Agreed database boundaries
 

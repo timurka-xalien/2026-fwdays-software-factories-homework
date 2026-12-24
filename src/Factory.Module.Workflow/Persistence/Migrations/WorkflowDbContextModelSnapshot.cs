@@ -244,6 +244,10 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("candidate_sha");
 
+                    b.Property<string>("CheckerVersion")
+                        .HasColumnType("text")
+                        .HasColumnName("checker_version");
+
                     b.Property<string>("DeniedBecause")
                         .HasColumnType("text")
                         .HasColumnName("denied_because");
@@ -263,6 +267,10 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                     b.Property<Guid?>("ReactionVersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("reaction_version_id");
+
+                    b.Property<string>("RequirementsVersion")
+                        .HasColumnType("text")
+                        .HasColumnName("requirements_version");
 
                     b.Property<Guid?>("ResetVersionId")
                         .HasColumnType("uuid")

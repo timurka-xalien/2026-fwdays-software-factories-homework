@@ -17,7 +17,7 @@ public static class WorkflowModule
             .AddScoped<ICandidateReview, CandidateReview>()
             .AddEventHandler<CandidateChecked, WorkflowDbContext, CandidateCheckedHandler>("workflow.candidate-checked")
             .AddScoped<ProviderAuthorization>()
-            .AddScoped<IAttemptLaunchGate>(p => p.GetRequiredService<ProviderAuthorization>())
+            .AddScoped<IAttemptLaunchGate, AttemptLaunchGate>()
             .AddScoped<IContinuationDispatcher, ContinuationDispatcher>()
             .AddEventHandler<AttemptReported, WorkflowDbContext, AttemptReportedHandler>("workflow.attempt-reported");
 }
