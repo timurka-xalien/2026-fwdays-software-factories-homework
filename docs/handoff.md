@@ -1,6 +1,6 @@
 # Implementation handoff
 
-**Continue [Step 9](#step-9--claude-code-cli) without model calls.** Step 9o selects the check per project at capture. Assume a fully configured factory with all required tools installed. Account selection and subscription spending belong to the owner. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
+**Continue [Step 9](#step-9--claude-code-cli) without model calls.** Step 9o selects the check per project at capture. A [plan to finish the factory](plan.md) is proposed and waits for the owner's confirmation. Assume a fully configured factory with all required tools installed. Account selection and subscription spending belong to the owner. The mock settings scope is provisional. No persistent database was provisioned. Confirm schema naming before adopting it there. Dashboard adaptation, product implementation, live agent runs and homework proof remain ahead.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 
@@ -175,11 +175,13 @@ Windows passed a clean build, HTTP 200 Healthy and all 127 tests. The Workflow m
 
 Windows passed a clean build, HTTP 200 Healthy and all 131 tests with no skips. The Projects migration `VerificationProfile` passed on fresh and populated disposable databases. The rehearsal verified 18 tables and stopped the server. No OS-specific code changed.
 
-**Proposed next slice · Step 9p.** Rehearse a factory-owned build of a trusted fixture library and thin CLI from the captured SHA. Use fixed responses only. Run the existing public byte checks on the built CLI and distinguish compilation failure, prefix mismatch and a pass. Give the build check a distinct version so existing response-file reports keep their meaning. Leave automatic repair scoped to the two-file .NET fixture.
+**Proposed next slice · Step 9p.** Rehearse a factory-owned build of a trusted fixture library and thin CLI from the captured SHA. Use fixed responses only. Run the existing public byte checks on the built CLI and distinguish compilation failure, prefix mismatch and a pass. Give the build check a distinct version so existing response-file reports keep their meaning. Leave automatic repair scoped to the two-file .NET fixture. The [plan](plan.md#9p--build-kbd-01-from-a-commit-and-judge-it) adds the proof and the decision this step needs.
 
 The Step 8 checker only understands the synthetic two-file fixture. It runs under the same local identity as the writer on each platform. A live run needs the [preconditions below](#before-any-live-product-run), a protected KBD-01 checker and project-specific permission to share data with the provider. No live product run has been requested.
 
 ## Proposed sequence after setup
+
+The [plan from 25 December 2026](plan.md#steps-to-the-homework) proposes smaller steps for the remaining work and moves the dashboard behind the homework. The table shows the earlier proposal.
 
 | Step | Goal | Evidence to collect |
 | --- | --- | --- |

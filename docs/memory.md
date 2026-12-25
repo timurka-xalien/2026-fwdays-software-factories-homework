@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** [Step 9](handoff.md#step-9--claude-code-cli) is in progress on `homework`. Step 9o selects verification per project and pins the selection at capture. Assume a fully configured factory with all required tools installed. The owner controls account selection and subscription spending. The mock settings scope and physical schema names remain provisional.
+**Resume here.** [Step 9](handoff.md#step-9--claude-code-cli) is in progress on `homework`. Step 9o selects verification per project and pins the selection at capture. A [plan to finish the factory](plan.md) was proposed on 25 December 2026 and waits for the owner's confirmation. Assume a fully configured factory with all required tools installed. The owner controls account selection and subscription spending. The mock settings scope and physical schema names remain provisional.
 
 ## Agreed with the owner
 
@@ -361,12 +361,32 @@ Implementation choices for this rehearsal include two named v1 profiles, `TwoFil
 
 Windows build passed with zero warnings and errors. The API returned HTTP 200 Healthy. Disposable PostgreSQL verified all 18 tables, including the new Projects migration and an upgrade from populated settings. The full suite passed 131 tests with no skips. The server stopped. The existing dotnet-ef 10.0.12 warning about runtime 10.0.16 remains. Only shared code changed. No live model call, external push or persistent database change was involved.
 
+## Review · 25 December 2026
+
+Claude reviewed the code, the assignment and both lecture notes and wrote a [proposed plan](plan.md). Only documentation changed.
+
+At commit `d62c9b8` the Windows build passed with zero warnings and errors. The API returned HTTP 200 Healthy. All 131 tests passed with no skips on disposable PostgreSQL 14. They ran as three filtered parts at the same time, and each part verified all 18 tables. The profile diagnostic returned `ProfileObserved`. The Linux suite was not rerun. No live model call, external push or persistent database change was involved.
+
+Findings to settle before a live run:
+
+- The output parser marks a documented Claude Code stream as corrupt once the agent uses a tool or reaches a limit. Sample streams confirmed this against the compiled parser.
+- The controller does not register the KBD-01 check, so such a task would stay in `AwaitingVerification`.
+- The agreed workflow has the agent commit and push. The Windows launcher forbids child processes, so a real agent could not do that there.
+- Verification runs the candidate's program with the owner's user rights.
+
 ## Open decisions
 
 1. What concrete restrictions should the local agent processes use, and which isolation tests must pass before VPS deployment?
 2. Which actions require human approval, and what limits apply to attempts, time and cost?
 3. Where should tasks and notifications live?
+4. What does a crash of the built KBD-01 program mean for its verdict?
+5. Who commits and pushes a real agent's work? The agreed workflow needs a shell, which the Windows launcher rules out today.
+6. How may an agent-written program run on the owner's computer during verification?
+
+The [plan](plan.md#decisions-and-when-they-are-needed) lists when each decision is needed and what Claude recommends.
 
 ## Next session
+
+Ask the owner to confirm or change the [plan](plan.md). Its first decision is [what a crash means](plan.md#the-first-decision-what-does-a-crash-mean).
 
 Continue [Step 9](handoff.md#step-9--claude-code-cli) without model calls. Proposed Step 9p would build a trusted KBD-01 fixture from the captured commit and run the existing byte checks against the resulting CLI. Keep the converter for the factory to implement. Live CLI execution remains disabled. Confirm the provisional settings and schema names before persistent use.

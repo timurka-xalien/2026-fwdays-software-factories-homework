@@ -5,6 +5,7 @@ We are building a C# factory that can delegate a change, check the result indepe
 **Step 9o · Project verification.** [Two projects on one controller](#check-project-verification) evaluate the same commit. It passes the .NET check and fails the KBD-01 prefix check. An edit changes what the next capture will test. KBD-01 still uses fixed answers. The converter remains for the factory to implement.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
+- [Plan to finish](docs/plan.md) proposes the remaining steps, what each one proves and which decisions it needs.
 - [Project memory](docs/memory.md) tracks agreed decisions, open questions and the next step.
 - [Backend architecture](docs/architecture.md) explains the agreed stack and how to handle a duplicate answer to a quota question.
 - [Run history](docs/run-history.md) covers event metadata, private logs and recovery after a restart.
