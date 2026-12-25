@@ -60,6 +60,15 @@ A third of the factory's code (1,395 of 4,181 lines, without migrations) launche
 
 A task can stop at any stage to ask you a question.
 
+### When the agent's work counts as finished
+
+**Decided by the owner on 25 December 2026.** The agent commits its own work and removes its temporary files. The factory tells it to, and then checks:
+
+- There is a new commit that builds on the starting one. The agent may make several.
+- No tracked file is modified or staged, no untracked file remains and nothing is stashed. Files that `.gitignore` excludes are allowed.
+
+If any of this fails, the work is unfinished and the factory runs the next attempt, in the same clone, naming what was left. That attempt counts towards the limit. Step 2 detects and reports unfinished work, and the automatic next attempt comes with Step 3.
+
 **Any technology.** The factory knows nothing about .NET, Node or Python. A project tells it which commands to run:
 
 ```yaml
@@ -166,9 +175,8 @@ Three protections are not rare cases, so they stay: limits on time and attempts,
 
 | Decision | Before step | Recommendation |
 | --- | --- | --- |
-| A clone for each task instead of a linked worktree | 2 | [Yes](#where-agents-and-checks-run) |
 | Which database holds real work | 3 | A new database on your existing PostgreSQL |
-| Limits per attempt | 2 | 3 attempts, 30 minutes each, adjustable per project |
+| Default limits per attempt | 3 | 3 attempts, 30 minutes each, adjustable per project. The Step 2 proof uses 5 minutes and Haiku, as the owner decided |
 | Who writes holdout tests | 5 | A separate agent drafts them from the request or specification, you approve |
 | How the panel is built | 8 | Our own React screens for tasks, with the charts and layout of [Factory Control Room](https://github.com/koldovsky/project-factory-dashboard). Its task workspace is tied to its own engine |
 | Rounds between author and reviewer | 7 | 3, then you decide |
@@ -267,7 +275,10 @@ When you register a project, the setup agent reads files such as `global.json`, 
 
 What this means for the steps:
 
-- **A clone for each task (proposed, before Step 2).** We agreed on linked Git worktrees. To commit in one, the agent needs write access to the main repository's `.git` folder, which the task's user must not have. A separate clone keeps everything inside the work folder and works the same on Windows.
+- **The agent keeps running when the controller restarts (decided by the owner on 25 December 2026).** The new controller verifies the process, reads the output it missed and goes on following it. A time limit that ran out meanwhile is enforced then. Step 2 needs this on Windows and Linux.
+- **The agent may run any command (decided by the owner on 25 December 2026).** On Windows it can therefore read your files and use your saved Git access. Your personal MCP servers and hooks are not loaded into it. In production the task's Linux user is the limit.
+
+- **A clone for each task (decided by the owner on 25 December 2026).** This replaces the linked worktrees agreed earlier. To commit in one, the agent needs write access to the main repository's `.git` folder. A clone keeps everything inside the work folder and works the same on Windows. On the same drive it can hard-link the history instead of copying it. Clones come from a repository that holds only the shared branch, and unmerged results are kept where only the factory can read them.
 - **Checks use a different user from the agent.** Otherwise holdout tests would become readable while they run.
 - **The factory's API needs a login in production.** The agent shares the container's network, so without a login it could approve its own work.
 - **The image limits the technologies.** A project that needs a system package means extending the image. Projects whose tests need their own database or Docker need a separate solution, which we design when the first such project appears.
