@@ -1,6 +1,22 @@
 # Project memory
 
-**Resume here.** [Step 9](handoff.md#step-9--claude-code-cli) is in progress on `homework`. Step 9o selects verification per project and pins the selection at capture. A [plan to finish the factory](plan.md) was proposed on 25 December 2026 and waits for the owner's confirmation. Assume a fully configured factory with all required tools installed. The owner controls account selection and subscription spending. The mock settings scope and physical schema names remain provisional.
+**Resume here.** The owner changed the priorities on 25 December 2026. Follow the [direction](#direction-set-by-the-owner--25-december-2026) and the rewritten [plan](plan.md). Step 9 stops at 9o. The next work is Step 1 of the plan, once the owner confirms the order.
+
+## Direction set by the owner · 25 December 2026
+
+This takes precedence over older entries below where they conflict.
+
+- Finish the whole factory before the homework, including the control panel, holdout tests, daily use on any project and work on large tasks.
+- The factory must build anything in any technology and at any project size. Nothing in its core may assume .NET.
+- KBD-01 is the etalon project. Build it again after changing the factory, to see that the factory still works.
+- An architect agent handles large tasks first. It writes a specification and splits it into tasks.
+- Develop, debug and test directly on Windows. It is only a development environment, so agent isolation there does not matter. Production runs the factory in Docker with a dedicated Linux user per task. That user has full access to its work folder on the persistent volume and none to holdout tests or other tasks. See [the consequences](plan.md#where-agents-and-checks-run).
+- The first main use is new small and medium projects. The owner registers a project with a description, a statement of work and a stack. "Write the specification" and "curate the task list" are ordinary tasks with the same stages as coding. Both go to human review after the AI reviewer accepts them. A third task creates the listed tasks, and only then does coding start. See [planning](plan.md#planning-a-new-project). The first real ones will be small internal tools for the owner's team.
+- The second main use is a large existing work project with many developers. It starts only after new projects are fully supported and in production. Its tasks will come from a task provider, for example Jira tasks with a specific label, found by a webhook or by polling. See [Stage 6](plan.md#stage-6--large-existing-projects). Keep the names of work projects and the company out of this public repository.
+- A model from another provider reviews specifications, task lists and code, when available. For example, Opus writes and Astra reviews, or the reverse. Comments are fixed until the reviewer accepts. See [review](plan.md#review-by-another-provider).
+- The factory classifies each task to choose its [model and reasoning level](plan.md#choosing-the-model) and to decide whether it [needs human review](plan.md#when-a-person-must-review).
+- Agents never set up their own tools. A setup agent drafts each project's setup once, the owner approves it, and all tasks share it. See [project setup](plan.md#project-setup).
+- Do not work on unlikely failures until the factory works in production on arbitrary projects. The owner's examples were a missing or broken .NET installation and someone else committing to the task worktree. Rank such cases afterwards. The [parked list](plan.md#parked-until-the-factory-is-in-daily-use) collects them.
 
 ## Agreed with the owner
 
@@ -363,7 +379,7 @@ Windows build passed with zero warnings and errors. The API returned HTTP 200 He
 
 ## Review · 25 December 2026
 
-Claude reviewed the code, the assignment and both lecture notes and wrote a [proposed plan](plan.md). Only documentation changed.
+Claude reviewed the code, the assignment and both lecture notes and proposed a plan that put the homework first. The owner then changed the priorities, and the [plan](plan.md) was rewritten the same day. Only documentation changed.
 
 At commit `d62c9b8` the Windows build passed with zero warnings and errors. The API returned HTTP 200 Healthy. All 131 tests passed with no skips on disposable PostgreSQL 14. They ran as three filtered parts at the same time, and each part verified all 18 tables. The profile diagnostic returned `ProfileObserved`. The Linux suite was not rerun. No live model call, external push or persistent database change was involved.
 
@@ -376,17 +392,8 @@ Findings to settle before a live run:
 
 ## Open decisions
 
-1. What concrete restrictions should the local agent processes use, and which isolation tests must pass before VPS deployment?
-2. Which actions require human approval, and what limits apply to attempts, time and cost?
-3. Where should tasks and notifications live?
-4. What does a crash of the built KBD-01 program mean for its verdict?
-5. Who commits and pushes a real agent's work? The agreed workflow needs a shell, which the Windows launcher rules out today.
-6. How may an agent-written program run on the owner's computer during verification?
-
-The [plan](plan.md#decisions-and-when-they-are-needed) lists when each decision is needed and what Claude recommends.
+The [plan](plan.md#decisions) lists each decision, when it is needed and what Claude recommends. Isolation tests for the VPS also remain open and come after daily local use.
 
 ## Next session
 
-Ask the owner to confirm or change the [plan](plan.md). Its first decision is [what a crash means](plan.md#the-first-decision-what-does-a-crash-mean).
-
-Continue [Step 9](handoff.md#step-9--claude-code-cli) without model calls. Proposed Step 9p would build a trusted KBD-01 fixture from the captured commit and run the existing byte checks against the resulting CLI. Keep the converter for the factory to implement. Live CLI execution remains disabled. Confirm the provisional settings and schema names before persistent use.
+Ask the owner to confirm the order of the [plan](plan.md), then start its Step 1. Before Step 2, ask about a clone for each task instead of a linked worktree. Keep the converter for the factory to implement. A live model call still needs the owner's go-ahead.

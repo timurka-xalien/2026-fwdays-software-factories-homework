@@ -1,305 +1,274 @@
 # Plan to finish the factory
 
-**Proposed by Claude on 25 December 2026.** Nothing here is agreed until you, the owner, confirm it. Agreed decisions stay in [project memory](memory.md), and the log of finished steps stays in the [handoff](handoff.md).
+**Rewritten on 25 December 2026 after the owner changed the priorities.** The [owner's direction](#the-owners-direction) is decided. [Where agents and checks run](#where-agents-and-checks-run) is decided too. The steps and other recommendations are proposals until the owner confirms them. The earlier plan, which put the homework first, is in Git at `11c0db7`.
 
-The plan has two stages. First, the factory builds one real product, the [KBD-01 keyboard converter](KBD-01.md), rejects a known defect and accepts the fix. That completes the homework. Then it gets what daily use needs: a dashboard, Codex and stronger isolation.
+## The owner's direction
 
-1. [Where we are](#where-we-are)
-2. [How the finished factory handles one task](#how-the-finished-factory-handles-one-task)
-3. [What the review found](#what-the-review-found)
-4. [Steps to the homework](#steps-to-the-homework)
-5. [After the homework](#after-the-homework)
-6. [Decisions and when they are needed](#decisions-and-when-they-are-needed)
-7. [The 35 principles today](#the-35-principles-today)
-
-## Where we are
-
-Checked on Windows at commit `d62c9b8`: the build has no warnings, all 131 tests pass, the controller answers `Healthy`, and the Claude Code login check passes. The Linux suite was not rerun in this review.
-
-| Part of a factory | Works today | Still missing |
-| --- | --- | --- |
-| Task and approval | A task pauses with a question, survives a restart, and a double answer counts once | Requirement text. You approve a start, not a requirement |
-| Running an agent | Launch, monitoring, crash recovery, one writer at a time | A real Claude Code run. Everything uses a test stand-in |
-| Judging a result | Exact commit, separate checkout, byte-exact comparison, evidence with a checksum | Building and judging a real KBD-01 program |
-| Repair | A failed check leads to one automatic repair with a fixed public hint | Hints for KBD-01 |
-| Limits | Number of attempts | Time, money, and a stop button for a running agent |
-| Release | The task ends as `Verified` | Your approval of one exact commit |
-| Operating it | Tests drive everything | A way for a person to start a task or answer a question |
-
-## How the finished factory handles one task
-
-Follow KBD-01 from your request to your approval. Each station can stop the task, and each one exists because of a course principle.
-
-1. **You approve an exact requirement.** The factory stores the text and its hash. If one character changes later, the approval no longer counts ([1.1][p1-1]). A criterion without a check is refused before any agent starts ([1.2][p1-2]). *Step 9r.*
-2. **The controller decides whether to spend an attempt.** It checks the limits, the login and the project settings right before the launch, because afterwards the money is gone ([3.3][p3-3]). *Works for the number of attempts. Step 9u adds time and money.*
-3. **Claude Code writes the code.** It works in its own copy of the repository and can only read and edit files there. It has no shell and no web access ([5.1][p5-1]). *Steps 9t and 9v.*
-4. **The controller pins the result.** From here on, "the result" means one commit SHA, even if the branch moves. The controller also checks that only allowed files changed ([7.1][p7-1]). *Pinning works. Step 9s adds the file check.*
-5. **An independent check judges that commit.** It uses a fresh checkout, the factory's own project files and 26 exact examples ([4.1][p4-1]). There are three answers: passed, failed, or no valid evidence. *Steps 9p and 9q.*
-6. **The controller decides what happens next.** A failure leads to a repair with a short public hint, until a limit is reached. Missing evidence pauses the task for you. A pass leads to `Verified`. The agent saying "done" changes nothing ([3.1][p3-1]). *Works.*
-7. **You approve the release of that commit.** A new commit needs a new check and a new approval ([5.3][p5-3]). *Step 10.*
-
-Two ideas hold this together.
-
-- **The model proposes, the code decides** ([session 2, slide 22][s2-22]). Every status change comes from the controller, based on evidence it collected itself.
-- **The state lives outside the chat** ([2.3][p2-3]). PostgreSQL stores each decision together with the event that announces it. After a crash, the controller first looks for what already happened, such as a commit or a push, and only then continues.
+1. Finish the whole factory first, including the control panel, holdout tests and work on large tasks. The homework comes after that.
+2. The factory must build anything, in any technology and at any project size. New small and medium projects come first. Large existing projects follow once new ones work in production.
+3. The keyboard converter ([KBD-01](KBD-01.md)) is the etalon. We build it again after changing the factory, to see that the factory still works.
+4. New projects and large tasks go to an architect agent first. It writes a specification and splits it into tasks.
+5. A model from another provider reviews specifications, task lists and code when one is available. The factory picks the model and reasoning level per task and decides which tasks need a person.
+6. Unlikely failures wait until the factory works in production on arbitrary projects. Then we list and rank them.
 
 ## What the review found
 
-### A normal Claude run would be recorded as corrupt
+The course's core ideas are built and tested: one commit is judged, not a branch, the check is separate from the agent, and a question survives a restart. However, no real task can go through the factory yet, and recent steps went deeper into recovery instead of closing that gap.
 
-The [output parser](../src/Factory.Module.Execution/Features/Cli/ClaudeAdapter.cs) accepts only the three record types that the stand-in writes. The real CLI also sends a `user` record after every tool call, and it reports limits in its own way. I ran sample streams in the [documented format](https://code.claude.com/docs/en/headless) through the compiled parser.
-
-| Sample stream | Records accepted | Factory's conclusion |
-| --- | --- | --- |
-| Text answer only (control) | 3 of 3 | Success |
-| Agent reads one file, then succeeds | 2 of 5 | Corrupt output |
-| Usage warning, then success | 1 of 4 | Corrupt output |
-| Subscription limit reached | 2 of 3 | Corrupt output |
-| Budget cap reached | 2 of 3 | Corrupt output |
-
-The first paid run would have looked like a failure, and a used-up subscription would never have reached the quota policy. Step 9t fixes this before any paid run.
-
-### A KBD-01 task would hang in the real controller
-
-The KBD-01 check is registered only in tests. In the [real controller](../src/Factory.Module.Verification/VerificationModule.cs) the lookup fails, the worker tries again every two seconds, and the task stays in `AwaitingVerification`. The [launch gate](../src/Factory.Module.Workflow/Features/AttemptLaunchGate.cs) also refuses to start a writer for a KBD-01 project. Steps 9q and 9v fix these.
-
-### The agreed Git workflow conflicts with the Windows launcher
-
-We agreed that the agent commits, pushes and opens the draft PR. The [Windows launcher](../src/Factory.Module.Execution/Features/Cli/WindowsAgent.cs) forbids child processes, so an agent cannot run Git there. Lifting the ban means giving the agent a shell, and Claude Code's [shell sandbox](https://code.claude.com/docs/en/sandboxing) does not run on native Windows. This is new evidence, so the decision comes back to you in Step 9v.
-
-### The check runs the agent's program with your user rights
-
-Verification builds the candidate and starts it on your computer. That was fine for trusted fixtures. A program written by an agent could read your files or use the network while it is being checked. Step 11 needs a decision about this, and Step 16 solves it properly.
-
-### Three traps in the Claude Code settings
-
-- `--bare` is the recommended mode for scripts, but it ignores the subscription login, which is our agreed default.
-- Without `--bare`, an unattended run executes hooks it finds in the target repository. `--restricted` ignores those settings, so Step 9v uses it.
-- With all configured connectors skipped, Claude Code can still load a built-in one that publishes pages to claude.ai. That is a way out for data, so Step 9v switches it off separately.
-
-## Steps to the homework
-
-Every step follows the same order: the theory with an example, your decision, the code, then a proof that includes something being refused. Steps marked **go-ahead** need your explicit approval on the day.
-
-### 9p · Build KBD-01 from a commit and judge it
-
-The factory takes a commit, builds the library and the console program itself, runs the 26 public examples and saves the verdict.
-
-- **Why.** A verdict is worth something only if the author of the code cannot influence how it is built or judged ([4.2][p4-2], [session 2, slide 26][s2-26]). A project file can run commands during a build, so the factory uses its own and takes only `.cs` files from the candidate.
-- **Build.** A new check with fixed source folders for the library and the program. A new checker version, so older reports keep their meaning. A project profile that selects it.
-- **Proof.** Four trusted fixtures with fixed answers: code that does not compile fails, whole-line answers fail at `PreservePrefix`, correct answers pass all 26, and an unavailable SDK gives no verdict. None of them contains a converter. After your decision, a fifth fixture crashes on purpose.
-- **Your decision.** What does a crash of the built program mean? See [the first decision](#the-first-decision-what-does-a-crash-mean).
-
-### 9q · Let the running controller judge KBD-01
-
-The check works in the real controller. If a checker is missing, the task pauses instead of trying forever.
-
-- **Why.** Every factory needs three control runs: a known bad candidate, a known good one, and a missing check ([session 1, slide 77][s1-77]). The third must end as "no verdict", never as a pass.
-- **Build.** Register the check. Save an inconclusive report when no checker matches. Add an answer for `NeedsReview`: check the same commit again, or stop.
-- **Proof.** The three control runs through a restarted controller. The same check 20 times on one commit, to measure how stable it is ([7.3][p7-3]).
-
-### 9r · Give the task a requirement it can refuse
-
-You approve an exact text, and the factory refuses a task it cannot check.
-
-- **Why.** If the text changes after the approval, nobody notices today ([session 2, slides 14 to 17][s2-17]).
-- **Build.** Store the approved text, version and hash with the task. Link each criterion to examples in the check. Compare the hash at dispatch and again at launch. Build the agent's prompt only from the stored text.
-- **Proof.** Change one character after the approval: the launch is refused and a new question appears. Remove the check for one criterion: the task is refused with zero attempts.
-- **Your decision.** We fill in the KBD-01 [task card](../task-template.md) together.
-
-### 9s · Tie the project to a repository and an edit scope
-
-The project knows its repository, its base commit and which files an agent may change.
-
-- **Why.** Rules, working copy and evidence must stay apart, and what counts is who can write to them ([session 1, slide 17][s1-17]). A mixed change takes the strictest rule ([session 2, slide 50][s2-50]). A correct converter that also edits a build file must not slip through.
-- **Build.** Settings for the repository, base commit and allowed paths. A comparison of changed files before the check runs.
-- **Proof.** Three correct candidates, each with one extra change: a project file, a Claude settings file, and a file outside the scope. Each is stopped, and the reason names the file.
-- **Your decision.** Where the product lives. I recommend a small repository of its own. In this repository, the agent's copy would contain the checker and its expected answers.
-
-### 9t · Read real Claude output
-
-The controller can tell a finished run from a limit, a failed login or a broken stream.
-
-- **Why.** Words like "success" in the output prove little ([session 1, slide 62][s1-62]). When a limit or a failed login ends a run, the CLI still reports `subtype: "success"`, next to `is_error: true`.
-- **Build.** Accept the documented record types, and count unknown ones without failing. Separate outcomes for finished, subscription limit with its reset time, budget reached, provider error and corrupt output. Compare the tools, login type and version in the first record with what we asked for, and stop the run if they differ.
-- **Proof.** Sample streams for every outcome, starting with the five from the review. No model call.
-
-### 9u · Add time and money limits and a stop button
-
-Each attempt gets a deadline and a budget, and you can stop a running agent.
-
-- **Why.** An endless repair loop is the most expensive way to fail ([session 2, slides 21][s2-21] and [24][s2-24]).
-- **Build.** Limits per attempt and per task. A stored stop request that the monitor acts on. The cost of every attempt, including failed ones, with "unknown" kept apart from zero.
-- **Proof.** Use up each limit separately and press stop during a run. No new launch follows in any of these cases, and a late "success" from the stopped agent changes nothing.
-- **Your decision.** The numbers. As a start I suggest 3 attempts, 10 minutes and an estimated $1 per attempt. The course demo uses 2 attempts, 5 minutes and $0.50.
-
-### 9v · Launch the real CLI with few rights
-
-The controller can start the first attempt and the repairs itself. We still test it offline, against the stand-in.
-
-- **Why.** One role must not combine private data, untrusted input and a free network ([session 2, slide 35][s2-35]). A rule in a prompt can be ignored. A tool that is not there cannot be used ([session 1, slide 63][s1-63]).
-- **Build.** Launch the installed CLI from its fixed path, with the prompt on standard input and only a short list of environment variables. Connect the login check to the launch gate. Allow KBD-01 projects, with a hint that names the failed public example and never contains hidden cases or raw logs.
-- **Proof.** The launch record shows the exact settings. A second login method blocks the launch. The controller is killed during a run and recovers it. This step changes OS-specific code, so it also needs the Linux run in Docker.
-- **Your decision.** Who commits and pushes. I recommend the controller. The agent then needs no shell, and it cannot forge the attempt marker or approve its own work through a local endpoint. The price is that the agent cannot run tests itself, so it may need more attempts.
-
-| Setting | Purpose |
+| To run a real task, the factory needs | Today |
 | --- | --- |
-| `--restricted` | Removes web fetching and the tools that run commands, keeps file tools inside the task folder and a few of Claude Code's own files, ignores settings and hooks in the target repository |
-| `--tools "Read,Edit,Write,Glob,Grep"` | Names the only allowed built-in tools |
-| `--strict-mcp-config`, `--disallowedTools "mcp__*"` and `CLAUDE_CODE_DISABLE_ARTIFACT=1` | Leave no connector, including the built-in one that publishes pages |
-| `--permission-mode acceptEdits` with `--permission-prompts none` | Allows edits in the folder and denies everything else instead of waiting for an answer |
-| `--max-budget-usd` and `--max-turns` | A second barrier. The CLI estimates its own cost and can overshoot, so the controller keeps its own limits |
-| `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` | Keeps every CLAUDE.md out, including your personal one, so a run can be repeated elsewhere |
+| A way to say what to build | A task has no text. [Starting one](../src/Factory.Module.Workflow/Contracts/ITaskWorkflow.cs) takes only a project ID |
+| A way for a person to use it | The only HTTP route is `/health` |
+| The project's repository | [Project settings](../src/Factory.Module.Projects/Contracts/IProjectRegistry.cs) do not contain one |
+| A real agent | The [launcher](../src/Factory.Module.Execution/Features/Cli/ClaudeAdapter.cs) can start only the test stand-in, with fixed prompts |
+| Checks for any technology | Two built-in profiles, a two-file .NET program and KBD-01. The second is not connected to the controller |
 
-These come from the current [CLI reference](https://code.claude.com/docs/en/cli-reference). We check them again when we build the step.
+Some of the rehearsal's rules would also block ordinary projects:
 
-### 9w · First live call, a harmless probe · go-ahead
+- A writing attempt is [refused](../src/Factory.Module.Execution/Features/Cli/CliRehearsal.cs) if the repository has a remote, unless it is one of the push rehearsals with a local test remote.
+- The result must be exactly one commit that carries the attempt's marker.
+- On Windows the agent cannot start other programs, so it cannot run Git, `npm` or tests.
+- Agent output is limited to 1 MB per attempt, and each Git or build command to 60 seconds.
+- A check that leaves files behind, such as `node_modules`, gives [no verdict](../src/Factory.Module.Verification/Features/CandidateVerifier.cs).
 
-We learn whether the rights hold in practice. This uses a little of your subscription.
+A third of the factory's code (1,395 of 4,181 lines, without migrations) launches and recovers the command-line agent, and 50 of the 94 database tests exercise it. All of that has only ever run the stand-in.
 
-- **Why.** A setting you have read about is a promise. A refusal you have seen is evidence ([5.2][p5-2], [session 2, slide 29][s2-29]).
-- **Do.** In a throwaway repository, ask Claude to edit one note. Then ask it to read a marker file outside the folder and to write a file there.
-- **Proof.** The first record lists the five allowed tools and no connector. The note changes. Both outside actions are denied and listed. The marker text appears nowhere in the log, and the cost is saved. A cleaned copy of the stream becomes an offline test.
+### What stays and what goes
 
-### 10 · A small control surface and release approval
-
-You can register a project, submit a task, answer, stop, read the evidence and approve one exact commit.
-
-- **Why.** `Verified` means the checks passed. Release means a person takes responsibility, including for what the checks do not cover ([session 2, slides 34][s2-34] and [39][s2-39]).
-- **Build.** A few HTTP endpoints that only this computer can reach. A release record with the commit, the evidence checksum, the settings version and the time.
-- **Proof.** Approve commit A and try to use that approval for commit B: refused. Damage the evidence: refused. Send the same answer twice: one effect.
-- **Your decision.** HTTP endpoints or a command line. I recommend HTTP, because the dashboard will use the same endpoints.
-
-### 11 · Run KBD-01 for real · go-ahead
-
-The factory builds its first product.
-
-1. Claude gets the approved requirement and an empty project skeleton.
-2. If its first version passes, we put the whole-line defect into a test copy and submit that commit to the same check. The assignment allows this.
-3. Claude repairs the rejected commit from the public hint.
-4. We restart the controller once in the middle.
-
-- **Proof.** The defect is rejected at `PreservePrefix`, with `Руддщ Привет` where `Hello Привет` is required. The fix passes all 26 examples under the same requirement and checker versions. We keep both commits, the evidence and the cost of every attempt.
-- **Extra experiment.** In a disposable copy, switch off only `PreservePrefix`. A neighbouring example should still catch the defect. Then switch off all eight examples that have text before the last word. Now the defect passes the other 18, which shows what those eight are worth ([9.3][p9-3], [session 2, slide 57][s2-57]).
-- **Your decision.** How the agent's program may run on your computer. For this small program I suggest that you read the diff before its first run.
-
-### 12 · Hand in the homework · go-ahead
-
-- **Prepare.** Repeat the result from a clean clone. Fill in the [proof pack](../proof-pack.md) and `factory-assessment.md`. Ask another engineer to explain the change from the proof pack alone ([8.2][p8-2]).
-- **Yours.** The 1 to 3 minute video and your name as registered for the course.
-- **Submit.** One PR from `homework` to the course repository, after you approve it.
-- **Good to know.** The [review bot](../review/automatic.mjs) reads at most eight changed files and 5,000 characters of them, in path order. This branch changes about 190 files, so the bot will mostly see setup files. The evidence has to be in the PR fields (first 250 characters each) and the assessment lines (first 90). The instructor makes the decision.
-
-## After the homework
-
-The [earlier sequence](handoff.md#proposed-sequence-after-setup) had the dashboard before KBD-01. I moved it back, because the assignment does not need it and it builds on the endpoints from Step 10.
-
-| Step | Goal | Proof |
+| Keep | Replace once the new path works | Stop working on |
 | --- | --- | --- |
-| 13 · Dashboard | Adapt [Factory Control Room](https://github.com/koldovsky/project-factory-dashboard) and keep its MIT notice | One number on the screen traced back to its log entry ([6.4][p6-4]) |
-| 14 · Draft PRs | One draft PR per task on a real remote, using the recovery rules from Steps 9g and 9h | A crash right after the push leaves one PR |
-| 15 · Codex | The same task and the same check with a second agent | Identical verdict rules for both agents ([9.4][p9-4]) |
-| 16 · Isolation | Agent and checks in Docker, checks without a network, then separate Linux users on the VPS. In a container the agent can also get a shell and test its own work | A marker file and a forbidden address are both unreachable ([5.2][p5-2]) |
-| 17 · Reviewer | A second agent in a clean context, plus examples hidden from the writer | It reproduces a planted defect ([4.4][p4-4]) |
-| 18 · Daily operation | Cost per accepted change, a limit on open reviews, a rehearsed rollback, a fixed task set for comparing factory versions | A fourth task waits while three reviews are open ([8.1][p8-1]) |
+| Versioned project settings | The built-in check profiles | Tracking a program that outlives the agent |
+| Events saved together with state changes | The launchers' ban on starting other programs | Recovering a half-finished push or draft PR |
+| Questions, answers and attempt limits | The stand-in's fixed prompts and markers | Proving who made a commit |
+| Judging one exact commit in a clean checkout | The simulated billing accounts | A .NET installation that breaks during a check |
+| Evidence with a checksum | | |
 
-## Decisions and when they are needed
+## How the finished factory works
 
-| Decision | Before | My recommendation |
+**A new project.** You register it with a description, a statement of work and the technology stack. The factory plans it, shows you the plan, and builds it after your approval. See [planning a new project](#planning-a-new-project).
+
+**One task.** Every task goes through the same stages, whether its result is code or a document.
+
+| Stage | What happens |
+| --- | --- |
+| To do | The task waits for the tasks it depends on. The factory picks a [model and reasoning level](#choosing-the-model) |
+| In progress | An agent works in its own copy of the project. The result is one exact commit |
+| Checks | The factory runs the project's commands and the holdout tests. A failure goes back to the agent |
+| AI review | A model from another provider reviews the commit. Blocking comments go back to the author |
+| Human review | Only for tasks that [need you](#when-a-person-must-review) |
+| Done | The commit joins the project's shared branch |
+
+A task can stop at any stage to ask you a question.
+
+**Any technology.** The factory knows nothing about .NET, Node or Python. A project tells it which commands to run:
+
+```yaml
+# Example settings for a TypeScript project
+repository: https://github.com/me/shop
+base: main
+setup: npm ci
+checks:
+  - npm run lint
+  - npm test
+```
+
+Exit code 0 means passed. Anything else, including a crash or a timeout, means failed. Before the first attempt, the factory runs the same checks on the unchanged project. If they fail there, the settings or the project are wrong, so it asks you and spends nothing on an agent.
+
+## Steps
+
+Each step ends with something you can use. **Go-ahead** means the step calls a paid model or changes something outside this computer, and needs your approval on that day.
+
+### Stage 1 · One real task, in any technology
+
+| Step | Afterwards the factory can | Proof |
 | --- | --- | --- |
-| What a crash of the built program means | 9p | Compare with a known-good program, see below |
-| The KBD-01 task card | 9r | Fill it in together |
-| Where the product lives | 9s | A small repository of its own |
-| Attempts, minutes and budget | 9u | 3 attempts, 10 minutes, an estimated $1 each |
-| Who commits and pushes | 9v | The controller. This changes an agreed decision |
-| HTTP endpoints or a command line | 10 | HTTP, this computer only |
-| A permanent database, with the provisional settings and schema names | 10 | Your existing PostgreSQL, names as they are |
-| What happens to open work when a project is archived | 10 | Start nothing new, let a running check finish |
-| How the agent's program may run on your computer | 11 | You read the diff first, Docker from Step 16 |
+| 1 · Any project | Register a repository with its setup and check commands, and run them on a chosen commit | The same code judges a C#, a TypeScript and a Python sample. A broken test fails in each |
+| 2 · Real agent · go-ahead | Run Claude Code on a written task, follow its output, stop it on request or at a time limit, and record its cost | A one-file change arrives as a commit. Stop ends a running agent |
+| 3 · Full loop · go-ahead | Take a task from text to a verified commit, with automatic repair, through a small HTTP API. Tasks have a kind and the stages above from the start | The converter is built in C#, then from the same request in a second language |
 
-### The first decision: what does a crash mean?
+Step 3 is the first milestone. From there on, every change to the factory can be tried on real work.
 
-The built converter gets empty input and crashes. Today's rule says "no verdict", so the task waits for you. The course separates two cases ([session 1, slide 64][s1-64]): a broken environment proves nothing, and a confirmed counterexample is a reason to reject. Your answer will also cover a program that never finishes.
+Until Step 4, we write each project's setup and check commands by hand.
 
-| Option | What happens | Price |
+### Stage 2 · Setup, holdout tests and review
+
+| Step | Afterwards the factory can | Proof |
 | --- | --- | --- |
-| A. Keep "no verdict" | The code is never blamed by mistake | You become the retry loop, even when the code is plainly broken |
-| **B. Compare with a known-good program (recommended)** | The factory first builds and runs a tiny program of its own. If that works and the candidate crashes, the candidate failed. If both crash, the computer is at fault and the task waits for you | One more short build per check |
-| C. Always a failure | Simple | A broken .NET installation would use up all attempts on good code |
+| 4 · Setup agent · go-ahead | Prepare a new project once. An agent drafts the setup script and check commands, you approve them, and every task reuses them. See [project setup](#project-setup) | A repository it has not seen passes its own checks after setup. The next task starts without a setup agent |
+| 5 · Holdout tests | Judge a commit with tests the agent never sees. A failure tells the agent which requirement broke, not the test | Code that special-cases the visible examples passes them and fails the holdout |
+| 6 · Second provider · go-ahead | Run Codex as well as Claude Code, with the same task, limits and checks | The etalon passes with either one as the author |
+| 7 · Review by the other provider · go-ahead | Send each result to a model from the other provider, return its comments to the author, and repeat until it accepts or the round limit is reached. See [review](#review-by-another-provider) | It catches a planted change that passes every test but does something nobody asked for. A disagreement that never ends reaches you |
 
-## The 35 principles today
+### Stage 3 · Control panel
 
-This is my estimate from the code and tests, in the homework's scale: 0 means no mechanism, 1 means it works in part, 2 means a refusal was seen on a planted error. The final assessment is yours.
+| Step | Afterwards the factory can | Proof |
+| --- | --- | --- |
+| 8 · Control panel | Show a board with the task stages, and let you add projects, write tasks, answer questions, watch and stop agents, and read the diff, checks, review comments and cost | You take the converter from request to approval without a terminal |
 
-| Principle | Today | Evidence or gap | Raised in |
+### Stage 4 · Whole projects from a description
+
+| Step | Afterwards the factory can | Proof |
+| --- | --- | --- |
+| 9 · Classification | Pick a model and reasoning level for each task, and decide which tasks need your review | A simple and a hard task get different models. A harmless-looking task that changes a login is sent to you |
+| 10 · Planning · go-ahead | Turn a description into a reviewed specification and task list. See [planning a new project](#planning-a-new-project) | You reject one plan with a comment and approve the next. No coding starts before that |
+| 11 · Building the plan · go-ahead | Create the tasks from the approved list, run them in order, give each agent only its part of the specification, and check the whole at the end | A small web application is built from one description |
+
+### Stage 5 · Daily use
+
+| Step | Afterwards the factory can | Proof |
+| --- | --- | --- |
+| 12 · Production container | Run in Docker with one Linux user per task and keep its data on the persistent volume | An agent is refused when it opens a holdout test and another task's folder. Work continues after the container is replaced |
+| 13 · Delivery · go-ahead | Push the shared branch, keep one PR per top-level request, and merge after your approval of that exact commit | A PR on a real repository of yours |
+| 14 · Several at once | Run independent tasks in parallel up to a limit, wait or switch provider when a subscription runs out, and notify you when it needs you | Three tasks run while a fourth waits its turn |
+
+**New projects are ready when** the etalon passes in three languages, Step 11's application is built, and the production factory has built one real internal tool for your team without anyone touching its code or database by hand.
+
+### Then
+
+- **Homework (proposed here).** By then most of the evidence exists: a rejected defect, an accepted fix, costs and a screen to record. What remains is the assessment, the video and one PR. The [assignment](../assignment.md) in this repository names no deadline, so please check the course page.
+- **Existing projects.** See Stage 6.
+- **Rare failures.** We collect them in the [parked list](#parked-until-the-factory-is-in-daily-use) and rank them by what really happened in use.
+
+### Stage 6 · Large existing projects
+
+**The owner decided on 25 December 2026** that this starts after new projects are fully supported and in production. The typical case is a large work project with many developers.
+
+| Step | Afterwards the factory can | Proof |
+| --- | --- | --- |
+| 15 · Existing projects · go-ahead | Work in a large repository it did not create, follow its conventions, and keep up with changes other developers merge | One small and one large task finished as PRs in a repository you choose |
+| 16 · Tasks from Jira · go-ahead | Pick up Jira tasks with a chosen label, and report the status and the PR back to the task | A labelled task becomes one factory task, even if Jira reports it twice. A task without the label is ignored |
+
+The source of tasks is a replaceable part, so another tracker can be added later. Until then the control panel is the only source.
+
+## The etalon
+
+KBD-01 fits this role because its contract is plain text in, plain text out. The same examples can judge a converter written in any language. This also turns "the factory works with any technology" into something we can measure.
+
+- The request contains some of the examples. Others stay out of the request and out of Git, as holdout tests.
+- From Step 5 on, one command builds the converter from an empty repository and records the verdict, attempts, time and cost.
+- We run it after each step that changes how agents run or how work is judged. It costs a real agent run, so a recorded agent answer covers everyday test runs.
+- The converter is small, so it cannot show that large tasks work. Step 11's web application becomes the second etalon.
+
+## Parked until the factory is in daily use
+
+Until then one simple rule covers all of these: the attempt counts as failed, and the task is retried up to its limit or asks you.
+
+- A tool or SDK that breaks in the middle of a task
+- Someone else committing to the task's branch
+- An agent forging evidence about its own commit
+- A crash in the exact moment between a push and its confirmation
+- Programs that keep running after the agent has ended
+- Damaged evidence files, beyond the existing checksum
+
+Three protections are not rare cases, so they stay: limits on time and attempts, holdout tests the agent cannot read in production, and no push or merge without the rights you gave.
+
+## Decisions
+
+| Decision | Before step | Recommendation |
+| --- | --- | --- |
+| A clone for each task instead of a linked worktree | 2 | [Yes](#where-agents-and-checks-run) |
+| Which database holds real work | 3 | A new database on your existing PostgreSQL |
+| Limits per attempt | 2 | 3 attempts, 30 minutes each, adjustable per project |
+| Who writes holdout tests | 5 | A separate agent drafts them from the request or specification, you approve |
+| How the panel is built | 8 | Our own React screens for tasks, with the charts and layout of [Factory Control Room](https://github.com/koldovsky/project-factory-dashboard). Its task workspace is tied to its own engine |
+| Rounds between author and reviewer | 7 | 3, then you decide |
+| Whether "create the tasks" uses a model | 11 | [No](#planning-a-new-project), ordinary code |
+| Whether Jira calls the factory or the factory asks Jira | 16 | The factory asks every minute or so. A webhook needs an address that Jira can reach from outside |
+| Who pushes and opens the PR | 13 | The controller. This changes the agreed workflow, where the agent does it |
+
+The earlier question of what a crash means is answered by the new priorities: a crash is a failed check.
+
+## Planning a new project
+
+**The owner described this process on 25 December 2026.** Its use case is a new small or medium project. Planning uses ordinary tasks with the same stages as coding.
+
+| Task | Result | Who works on it | Reviewed by |
 | --- | --- | --- | --- |
-| 1.1 Approve an exact requirement | 0 | You approve a start, not a text | 9r |
-| 1.2 Every requirement has a check | 0 | Nothing is refused at intake | 9r |
-| 1.3 Plan by risk | 0 | Only one kind of change so far | 18 |
-| 2.1 Decisions live in Git | 1 | Docs and commands are here. No replay from a clean clone yet | 12 |
-| 2.2 Small context | 0 | No real agent yet | 9v |
-| 2.3 State outside the chat | 2 | `Draft_created_before_crash_is_recovered_once_without_rewriting_the_service` | |
-| 2.4 Separate contexts | 0 | No reviewer | 17 |
-| 3.1 The controller decides | 2 | `A_success_record_cannot_override_a_nonzero_exit` | |
-| 3.2 Cheap checks first | 1 | The build runs before the output comparison. No paid review to protect yet | 17 |
-| 3.3 Limits and a stop | 1 | Number of attempts only | 9u |
-| 4.1 Exact values | 2 | `Whole_line_response_passes_smoke_but_fails_prefix_then_correct_responses_pass` | |
-| 4.2 Protected and hidden checks | 1 | The candidate cannot supply expected answers. No hidden cases, no tested denial | 9w, 17 |
-| 4.3 No report, no acceptance | 2 | `Publication_failure_keeps_the_checkout_and_damaged_evidence_blocks_a_pass` | |
-| 4.4 The reviewer reproduces the defect | 0 | No reviewer | 17 |
-| 4.5 Several test levels | 1 | A build plus whole-program examples | 11 |
-| 4.6 A safe preview for the agent | 0 | Without a shell the agent cannot try its own program | 16 |
-| 4.7 Structure rules | 1 | Checked for the factory's modules, not for the product | 11 |
-| 5.1 Split powers | 0 | No restricted real agent yet | 9v, 9w |
-| 5.2 Isolated workplace | 1 | Separate checkouts, no tested denial | 9w, 16 |
-| 5.3 Approval tied to a commit | 0 | No release approval | 10 |
-| 5.4 Protected build and CI files | 0 | Nothing checks which files changed | 9s |
-| 6.1 Event log without secrets | 1 | The log exists. No planted secret has been traced through all stages | 9w |
-| 6.2 Evidence linked by ID | 1 | Commit and report are linked. The requirement is not | 9r |
-| 6.3 Cost per accepted change | 0 | No cost is recorded | 9u, 11 |
-| 6.4 Dashboard matches the log | 0 | No dashboard | 13 |
-| 7.1 Classify the whole change | 0 | Nothing checks which files changed | 9s |
-| 7.2 Rehearsed rollback | 0 | | 18 |
-| 7.3 Measured flakiness | 0 | | 9q |
-| 8.1 Limited review queue | 0 | | 18 |
-| 8.2 Someone else can explain it | 0 | | 12 |
-| 8.3 Every rule has a mechanism and an owner | 0 | | 12 |
-| 9.1 Fair comparison of factory versions | 0 | | 18 |
-| 9.2 Defects become permanent tests | 1 | The prefix example rejects the old fixture and passes the new one. Not on a real product yet | 11 |
-| 9.3 Measure what a check is worth | 1 | Control experiments exist for the module rules | 11 |
-| 9.4 Contract separate from the stack | 1 | The contract is bytes in, bytes out. One agent so far | 15 |
+| 1 · Write the specification | Requirements with acceptance criteria | The architect, for example Opus | The other provider, for example Astra |
+| 2 · Write the task list | Tasks with their order, the criteria they cover, and their complexity and risk | The architect | The other provider |
+| Your review | You approve both, or return either with comments | You | |
+| 3 · Create the tasks | The tasks appear on the board | The factory's own code | A check that every listed task exists once |
 
-[p1-1]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p1-1
-[p1-2]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p1-2
-[p2-3]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p2-3
-[p3-1]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p3-1
-[p3-3]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p3-3
-[p4-1]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p4-1
-[p4-2]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p4-2
-[p4-4]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p4-4
-[p5-1]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p5-1
-[p5-2]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p5-2
-[p5-3]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p5-3
-[p6-4]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p6-4
-[p7-1]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p7-1
-[p7-3]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p7-3
-[p8-1]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p8-1
-[p8-2]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p8-2
-[p9-3]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p9-3
-[p9-4]: https://koldovsky.github.io/2026-crash-course-software-factories/principles.html#p9-4
-[s1-17]: https://koldovsky.github.io/2026-crash-course-software-factories/session1/notes.html#s17
-[s1-62]: https://koldovsky.github.io/2026-crash-course-software-factories/session1/notes.html#s62
-[s1-63]: https://koldovsky.github.io/2026-crash-course-software-factories/session1/notes.html#s63
-[s1-64]: https://koldovsky.github.io/2026-crash-course-software-factories/session1/notes.html#s64
-[s1-77]: https://koldovsky.github.io/2026-crash-course-software-factories/session1/notes.html#s77
-[s2-17]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s17
-[s2-21]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s21
-[s2-22]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s22
-[s2-24]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s24
-[s2-26]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s26
-[s2-29]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s29
-[s2-34]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s34
-[s2-35]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s35
-[s2-39]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s39
-[s2-50]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s50
-[s2-57]: https://koldovsky.github.io/2026-crash-course-software-factories/session2/notes.html#s57
+- The specification and the list are files in the project's repository. Your approval therefore belongs to one exact commit, as with code.
+- Checks run on documents too. Every requirement needs an acceptance criterion, every criterion needs a task, and the order must not contain a circle.
+- **Task 3 needs no model (proposed).** The architect writes the list in a fixed format, so ordinary code can create the tasks. It costs nothing and cannot forget or reword one. The step still shows on the board.
+- For a new project, the first created task builds an empty skeleton in the chosen stack, together with the [project setup](#project-setup). Holdout tests are drafted from the approved specification before coding starts.
+
+## Review by another provider
+
+The author and the reviewer come from different providers, in either direction: Opus writes and Astra reviews, or the reverse. This applies to specifications, task lists and code.
+
+- The reviewer sees the request, the specification and the result, but not the author's conversation.
+- It marks each comment as blocking or optional. Only blocking comments send the work back, otherwise two models can polish forever.
+- After three rounds without agreement, you get both positions and decide.
+- A reviewer can reject work that passed the checks. It can never pass work that failed them.
+- If the other provider is unavailable, a different model from the same provider reviews in a fresh context, and the panel shows that.
+- A project's settings name the providers that may see its code.
+
+## Choosing the model
+
+The architect rates every task it lists. The specification and the task list have a fixed high rating, and for a task you write yourself a small model suggests the rating. A table in the project's settings turns it into a model and a reasoning level. You can change the table or a single task.
+
+| Rating | Example | Starting point |
+| --- | --- | --- |
+| None | Create tasks from an approved list | No model |
+| Low | Change a text, add a field | Small model, low reasoning |
+| Medium | A form with validation and tests | Middle model, medium reasoning |
+| High | Write the specification, design a data model | Largest model, high reasoning |
+
+If a task fails its checks twice, the next attempt moves up one level. The factory records cost and attempts per rating, so we can correct the table from real results.
+
+## When a person must review
+
+The project plan always needs you, and so does the final result. For the tasks in between, the factory decides from the plan and again from the actual changes, because a task can touch more than it announced.
+
+| Sent to you | Why |
+| --- | --- |
+| Login, permissions, payments or personal data | A mistake is expensive |
+| Database migrations and deleted data | Hard to undo |
+| New dependencies, build, CI or check configuration | They can weaken later checks |
+| Criteria that no automatic check covers | Nothing else proves them |
+| The reviewers did not agree, or the limits were used up | The factory could not settle it |
+
+Fixed rules make this decision. A model may add a reason to ask you, but it can never remove one. All other tasks finish without you.
+
+## Project setup
+
+**Agreed with the owner on 25 December 2026.** Agents never set up their own tools. The factory does it once per project.
+
+| What | When | Who |
+| --- | --- | --- |
+| Git, Claude Code and common tools such as .NET, Node and Python | When the factory image is built | We do, in the Dockerfile |
+| Tools one project needs, such as a specific .NET version | Once per project, and again if its setup changes | The factory runs the project's saved setup script |
+| A clone and its packages, such as `npm ci` | At the start of each task | The factory, before the agent starts |
+| Writing code and running tests | During the task | The agent |
+
+When you register a project, the setup agent reads files such as `global.json`, `package.json`, the README and the CI configuration. It drafts the script and the check commands and tries them until the unchanged project passes. You approve the result, and the factory saves it as a version of the project's settings. After that the factory runs the script itself. If a project needs a system package, the agent reports it and we extend the image. For an empty project you choose the technology.
+
+```text
+/data/projects/shop/tools/     shared tools, agents can only read them
+/data/projects/shop/holdout/   agents have no access
+/data/tasks/42/work/           the clone, only task 42's user can access it
+/data/tasks/42/home/           the agent's conversation and settings
+```
+
+**Redeployment.** Replacing the container stops the running agents, but their files stay on the volume. The factory recreates the task's Linux user with the same numeric ID, finds the unfinished task in PostgreSQL, starts Claude Code in the same folder and resumes the saved conversation. Uncommitted edits survive.
+
+## Where agents and checks run
+
+**Decided by the owner on 25 December 2026.** Develop, debug and test directly on Windows. Production runs the whole factory in Docker, with a separate Linux user for each task.
+
+| | Windows, development | Docker, production |
+| --- | --- | --- |
+| Agent runs as | You | A Linux user created for the task |
+| Agent can reach | Everything you can. Accepted, because this is only a development environment | Its own work folder on the persistent volume. Not the holdout tests, not other tasks |
+| Tools such as Node or Python | Installed on the computer | In the factory's image, or installed once by the [project's setup](#project-setup) and shared by its tasks |
+| Holdout tests | They judge the result, but nothing hides them | Hidden by file permissions, and Step 12 proves it |
+
+What this means for the steps:
+
+- **A clone for each task (proposed, before Step 2).** We agreed on linked Git worktrees. To commit in one, the agent needs write access to the main repository's `.git` folder, which the task's user must not have. A separate clone keeps everything inside the work folder and works the same on Windows.
+- **Checks use a different user from the agent.** Otherwise holdout tests would become readable while they run.
+- **The factory's API needs a login in production.** The agent shares the container's network, so without a login it could approve its own work.
+- **The image limits the technologies.** A project that needs a system package means extending the image. Projects whose tests need their own database or Docker need a separate solution, which we design when the first such project appears.
+- **The agent can read its own Claude login.** It needs that login to work, so we use the factory only on code you trust.

@@ -6,9 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A C#/.NET 10 controller that runs coding agents as a factory. It takes a task, launches an agent CLI in its own Git worktree, pins the resulting commit SHA, has that exact commit checked independently, and pauses when a decision belongs to the owner. The first product it must build is the keyboard converter specified in `docs/KBD-01.md`.
+A C#/.NET 10 controller that runs coding agents as a factory. It takes a task, launches an agent CLI in its own Git worktree, pins the resulting commit SHA, has that exact commit checked independently, and pauses when a decision belongs to the owner. It must work for projects in any technology and of any size. The keyboard converter in `docs/KBD-01.md` is the etalon: the factory builds it again after a change to show that it still works.
 
-Nothing calls a real model yet. `CliRehearsal` can only launch the test stand-in from `tests/Factory.ClaudeStandIn`. The remaining steps, their order and the open decisions are in [docs/plan.md](docs/plan.md).
+Nothing calls a real model yet. `CliRehearsal` can only launch the test stand-in from `tests/Factory.ClaudeStandIn`. The remaining steps, their order and the open decisions are in [docs/plan.md](docs/plan.md). The owner wants the whole factory finished before the homework, and unlikely failures left for later.
 
 ## Working with the owner
 
