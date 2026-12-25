@@ -20,7 +20,9 @@ internal sealed class ConfigurationVersion
     public required QuotaPolicy OnQuotaExhaustion { get; init; }
     public required bool AllowSecondaryMockSubscription { get; init; }
     public required VerificationProfile Verification { get; init; }
+    public ProjectSource? Source { get; init; }
 
     public ProjectConfiguration ToContract() => new(ProjectId, Id, Revision, RecordedAt,
-        new ProjectSettings(AttemptLimit, Billing, OnQuotaExhaustion, AllowSecondaryMockSubscription, Verification));
+        new ProjectSettings(AttemptLimit, Billing, OnQuotaExhaustion, AllowSecondaryMockSubscription, Verification,
+            Source));
 }

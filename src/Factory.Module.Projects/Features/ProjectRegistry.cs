@@ -86,7 +86,8 @@ internal sealed class ProjectRegistry(ProjectsDbContext db) : IProjectRegistry
             Billing = settings.Billing,
             OnQuotaExhaustion = settings.OnQuotaExhaustion,
             AllowSecondaryMockSubscription = settings.AllowSecondaryMockSubscription,
-            Verification = settings.Verification
+            Verification = settings.Verification,
+            Source = settings.Source
         };
         db.Versions.Add(version);
         return version;
@@ -100,5 +101,31 @@ internal sealed class ProjectRegistry(ProjectsDbContext db) : IProjectRegistry
             throw new ArgumentException("Unknown billing mode or quota policy.", nameof(settings));
         if (!Enum.IsDefined(settings.Verification))
             throw new ArgumentException("Unknown verification profile.", nameof(settings));
+        if ((settings.Verification == VerificationProfile.ProjectCommandsV1) != (settings.Source != null))
+            throw new ArgumentException("Project commands need a source, and only they use one.", nameof(settings));
+        if (settings.Source is { } source)
+            Validate(source);
     }
+
+    private static void Validate(ProjectSource source)
+    {
+        // A relative path would mean a different folder depending on where the controller was started.
+        var url = Uri.TryCreate(source.Repository, UriKind.Absolute, out var uri) && !uri.IsFile ? uri : null;
+        if (string.IsNullOrWhiteSpace(source.Repository) || !(url != null || source.Repository.StartsWith("git@") ||
+                Path.IsPathFullyQualified(source.Repository)))
+            throw new ArgumentException("The repository must be an absolute path or a URL.", nameof(source));
+        // Settings versions are kept for good, so they must not hold a token.
+        if (url?.Scheme is "http" or "https" && url.UserInfo != "")
+            throw new ArgumentException("Remove the credentials from the repository URL.", nameof(source));
+        ArgumentException.ThrowIfNullOrWhiteSpace(source.Base);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(source.CommandTimeoutMinutes);
+        // Without a check every commit would pass. cmd.exe runs only the first line of a multi-line command.
+        if (source.Checks is not { Count: > 0 } || !source.Checks.All(IsOneLine) ||
+            source.Setup != null && !IsOneLine(source.Setup))
+            throw new ArgumentException("Give at least one check. Each command must be one non-empty line.",
+                nameof(source));
+    }
+
+    private static bool IsOneLine(string? command)
+        => !string.IsNullOrWhiteSpace(command) && command.AsSpan().IndexOfAny('\r', '\n') < 0;
 }

@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** The owner changed the priorities on 25 December 2026. Follow the [direction](#direction-set-by-the-owner--25-december-2026) and the rewritten [plan](plan.md). Step 9 stops at 9o. The next work is Step 1 of the plan, once the owner confirms the order.
+**Resume here.** The owner changed the priorities on 25 December 2026. Follow the [direction](#direction-set-by-the-owner--25-december-2026) and the rewritten [plan](plan.md). The old Step 9 stops at 9o. [Step 1 of the plan](#plan-step-1--any-project--25-december-2026) is done. Step 2 is next.
 
 ## Direction set by the owner · 25 December 2026
 
@@ -17,6 +17,8 @@ This takes precedence over older entries below where they conflict.
 - The factory classifies each task to choose its [model and reasoning level](plan.md#choosing-the-model) and to decide whether it [needs human review](plan.md#when-a-person-must-review).
 - Agents never set up their own tools. A setup agent drafts each project's setup once, the owner approves it, and all tasks share it. See [project setup](plan.md#project-setup).
 - Do not work on unlikely failures until the factory works in production on arbitrary projects. The owner's examples were a missing or broken .NET installation and someone else committing to the task worktree. Rank such cases afterwards. The [parked list](plan.md#parked-until-the-factory-is-in-daily-use) collects them.
+
+- In Step 1 the check commands come from project settings and the tests they run come from the judged commit. The owner confirmed that this is by design: holdout tests cover a commit that weakens its own tests.
 
 ## Agreed with the owner
 
@@ -390,10 +392,20 @@ Findings to settle before a live run:
 - The agreed workflow has the agent commit and push. The Windows launcher forbids child processes, so a real agent could not do that there.
 - Verification runs the candidate's program with the owner's user rights.
 
+## Plan Step 1 · any project · 25 December 2026
+
+A project's settings now name a repository, base branch, setup command and checks. [`ProjectCheck`](../src/Factory.Module.Verification/Features/ProjectCheck.cs) clones the repository, checks out one commit and runs the commands there. Exit code 0 passes. Anything else, including a timeout, fails. No verdict is given when the repository or commit cannot be fetched. Two controller commands, `project add` and `check`, use it by hand. A task captured under such settings is judged by the commands of the recorded version. See [how to reproduce](../README.md#check-a-projects-own-commands) and the [design](architecture.md#step-1-of-the-plan-project-commands).
+
+Choices made while building, not discussed with the owner: a clone instead of a worktree for these checks, commands through `cmd.exe` or `/bin/sh`, a 30-minute default limit for each command, a JSON settings file, and rewritten committed files recorded without failing the check.
+
+Verified on 25 December 2026. The build had zero warnings and errors and the API returned `Healthy`. All 147 tests passed on Windows with disposable PostgreSQL 14 and in Linux Docker with PostgreSQL 16, Node.js 24 and Python 3. C#, TypeScript and Python samples each passed a working commit and failed a broken one with the same code. The new migration applied to a disposable database only.
+
+Not shown: a repository of the owner's, a private remote, a setup that downloads packages, or a large repository. Git steps still have a 60-second limit after the clone. The commands run with the user's rights. A program they leave running is not stopped. Changing a project's commands has no command-line route.
+
 ## Open decisions
 
 The [plan](plan.md#decisions) lists each decision, when it is needed and what Claude recommends. Isolation tests for the VPS also remain open and come after daily local use.
 
 ## Next session
 
-Ask the owner to confirm the order of the [plan](plan.md), then start its Step 1. Before Step 2, ask about a clone for each task instead of a linked worktree. Keep the converter for the factory to implement. A live model call still needs the owner's go-ahead.
+Start Step 2 of the [plan](plan.md). First ask about a clone for each task instead of a linked worktree, and about the limits for an attempt. Keep the converter for the factory to implement. A live model call still needs the owner's go-ahead. Settle the [findings](#review--25-december-2026) about the output parser and child processes before the first live run.

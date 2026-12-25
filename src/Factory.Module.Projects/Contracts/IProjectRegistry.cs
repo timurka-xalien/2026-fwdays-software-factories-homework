@@ -26,11 +26,25 @@ public sealed record ProjectSettings(
     BillingMode Billing = BillingMode.Subscription,
     QuotaPolicy OnQuotaExhaustion = QuotaPolicy.AskHuman,
     bool AllowSecondaryMockSubscription = false,
-    VerificationProfile Verification = VerificationProfile.TwoFileDotnetV1);
+    VerificationProfile Verification = VerificationProfile.TwoFileDotnetV1,
+    ProjectSource? Source = null);
+
+// Where a project lives and how to judge a commit of it. Required by, and only used with, ProjectCommandsV1.
+// Setup and checks run through the system shell, so they can use any technology.
+public sealed record ProjectSource(string Repository, string Base, string? Setup, IReadOnlyList<string> Checks,
+    int CommandTimeoutMinutes = 30)
+{
+    // A record compares a list by reference. Unchanged settings must not create a new version.
+    public bool Equals(ProjectSource? other) => other != null && Repository == other.Repository &&
+        Base == other.Base && Setup == other.Setup && CommandTimeoutMinutes == other.CommandTimeoutMinutes &&
+        Checks.SequenceEqual(other.Checks);
+
+    public override int GetHashCode() => HashCode.Combine(Repository, Base, Setup, CommandTimeoutMinutes, Checks.Count);
+}
 
 public enum BillingMode { Subscription, Api }
 public enum QuotaPolicy { AskHuman, WaitForReset, SwitchProvider, Stop }
-public enum VerificationProfile { TwoFileDotnetV1, Kbd01PublicV1 }
+public enum VerificationProfile { TwoFileDotnetV1, Kbd01PublicV1, ProjectCommandsV1 }
 
 public sealed class ProjectVersionConflictException(Guid projectId)
     : InvalidOperationException($"Project {projectId} has changed. Reload the current configuration before editing.");

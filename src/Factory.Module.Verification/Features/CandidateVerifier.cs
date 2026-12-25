@@ -12,7 +12,7 @@ using static Factory.Infrastructure.Local.LocalRepository;
 namespace Factory.Module.Verification.Features;
 
 internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<ISyntheticCheck> checks,
-    ILogger<CandidateVerifier> logger) : ICandidateVerifier
+    ProjectCheck projectCheck, ILogger<CandidateVerifier> logger) : ICandidateVerifier
 {
     private readonly Dictionary<CheckVersions, ISyntheticCheck> installed = checks.ToDictionary(check => check.Versions);
 
@@ -23,7 +23,10 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
         CancellationToken token)
     {
         RequireCommitId(request.CandidateSha);
-        if (!installed.TryGetValue(request.Versions, out var check))
+        if ((request.Commands != null) != (request.Versions == CheckVersions.ProjectCommandsV1))
+            throw new InvalidOperationException("Project commands and their checker version go together.");
+        ISyntheticCheck? check = null;
+        if (request.Commands == null && !installed.TryGetValue(request.Versions, out check))
             throw new InvalidOperationException("No checker registered for the captured versions.");
 
         if (await FindAsync(request.AttemptId, token) is { } existing)
@@ -42,11 +45,20 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
         CheckResult result;
         try
         {
-            await GitAsync(repository.Owner, token, "worktree", "add", "--detach", directory, request.CandidateSha);
-            created = true;
-            await RequireCleanCheckoutAsync(repository, directory, request.CandidateSha, token);
-            result = await check.RunAsync(directory, token);
-            await RequireCleanCheckoutAsync(repository, directory, request.CandidateSha, token);
+            if (request.Commands is { } commands)
+            {
+                // A separate clone: project commands leave packages and build output behind.
+                result = (await projectCheck.RunAsync(repository.Owner, request.CandidateSha, commands, directory,
+                    token)).Result;
+            }
+            else
+            {
+                await GitAsync(repository.Owner, token, "worktree", "add", "--detach", directory, request.CandidateSha);
+                created = true;
+                await RequireCleanCheckoutAsync(repository, directory, request.CandidateSha, token);
+                result = await check!.RunAsync(directory, token);
+                await RequireCleanCheckoutAsync(repository, directory, request.CandidateSha, token);
+            }
         }
         catch (Exception error) when (error is IOException or Win32Exception or TimeoutException or UnauthorizedAccessException)
         {
@@ -55,6 +67,8 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
 
         // Failed publication must leave the worktree available for investigation.
         var report = await SaveReportAsync(repository, id, request, result, token);
+        if (request.Commands != null)
+            projectCheck.Remove(directory);
         if (created)
         {
             try

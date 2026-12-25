@@ -222,6 +222,10 @@ namespace Factory.Module.Projects.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("revision");
 
+                    b.Property<string>("Source")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("source");
+
                     b.Property<string>("Verification")
                         .IsRequired()
                         .HasColumnType("text")

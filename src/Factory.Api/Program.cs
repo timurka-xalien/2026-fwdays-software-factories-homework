@@ -24,6 +24,12 @@ if (args is ["preflight", ..])
     return;
 }
 
+if (args is ["project", ..] or ["check", ..])
+{
+    Environment.ExitCode = await ProjectCli.RunAsync(args);
+    return;
+}
+
 var app = FactoryHost.Build(args);
 await app.RunAsync();
 

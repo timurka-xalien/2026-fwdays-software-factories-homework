@@ -45,6 +45,29 @@ public class ConfigurationTests : PostgresScenario
     }
 
     [PostgresFact]
+    public async Task Project_commands_are_versioned_and_an_unchanged_list_creates_no_version()
+    {
+        await using var provider = OpenRegistry();
+        await using var scope = provider.CreateAsyncScope();
+        var projects = scope.ServiceProvider.GetRequiredService<IProjectRegistry>();
+        ProjectSettings With(params string[] checks) => new(3, Verification: VerificationProfile.ProjectCommandsV1,
+            Source: new ProjectSource("https://example.invalid/shop", "main", "npm ci", checks, 5));
+        var first = await projects.RegisterAsync("Shop", With("npm run lint", "npm test"));
+
+        var read = (await projects.GetCurrentAsync(first.ProjectId))!;
+        Assert.Equal(With("npm run lint", "npm test"), read.Settings);
+        var same = await projects.UpdateSettingsAsync(first.ProjectId, first.VersionId,
+            With("npm run lint", "npm test"));
+        Assert.Equal(first.VersionId, same.VersionId);
+
+        var changed = await projects.UpdateSettingsAsync(first.ProjectId, first.VersionId, With("npm test"));
+        Assert.Equal(2, changed.Revision);
+        Assert.Equal(["npm test"], changed.Settings.Source!.Checks);
+        var earlier = (await projects.GetVersionAsync(first.ProjectId, first.VersionId))!;
+        Assert.Equal(["npm run lint", "npm test"], earlier.Settings.Source!.Checks);
+    }
+
+    [PostgresFact]
     public async Task Restoring_values_creates_a_new_version_and_preserves_the_intervening_decision_inputs()
     {
         ProjectConfiguration initial, lowered, restored;

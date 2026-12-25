@@ -28,12 +28,12 @@ Run from this folder so that `global.json` selects the .NET 10 SDK. After an edi
 
 ```powershell
 dotnet build Factory.slnx
-dotnet test Factory.slnx --no-build        # without a database: 37 pass, 94 are skipped
+dotnet test Factory.slnx --no-build        # without a database: 50 pass, 97 are skipped
 
 # One class or test
 dotnet test tests/Factory.WorkflowTests --no-build --filter "FullyQualifiedName~Kbd01CheckTests"
 
-# All 131 tests against a throwaway PostgreSQL that the script creates and removes
+# All 147 tests against a throwaway PostgreSQL that the script creates and removes
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~Automatic_repair_"
 
@@ -44,11 +44,13 @@ dotnet run --project src/Factory.Api --no-build --urls http://127.0.0.1:5080
 dotnet ef migrations add <Name> --project src/Factory.Module.<Module> --startup-project src/Factory.Api --context <Module>DbContext --output-dir Persistence/Migrations
 ```
 
+The project check tests also need Node.js 23.6 or later with npm, and Python as `python`.
+
 The database script needs Git, `dotnet-ef` 10, the PostgreSQL command-line tools and PowerShell 7.4+ on PATH. If `pwsh` is missing, `dotnet tool install --global PowerShell` provides it.
 
-The database suite is slow because `CliRehearsalTests` holds 50 of its 94 tests and runs them one after another. To finish sooner, start two or three runs with different filters at the same time. Each run creates its own PostgreSQL.
+The database suite is slow because `CliRehearsalTests` holds 50 of its 97 tests and runs them one after another. To finish sooner, start two or three runs with different filters at the same time. Each run creates its own PostgreSQL.
 
-Changes to `WindowsAgent`, `WindowsJob`, `LinuxAgent`, `LinuxSession` or `LinuxSpawn` also need the Docker run described in `README.md`. Do not run the Windows and Docker suites at the same time. Together they exhausted memory once.
+Changes to `ProjectCommand`, `WindowsAgent`, `WindowsJob`, `LinuxAgent`, `LinuxSession` or `LinuxSpawn` also need the Docker run described in `README.md`. Do not run the Windows and Docker suites at the same time. Together they exhausted memory once.
 
 ## How a task moves through the code
 
@@ -58,7 +60,7 @@ Workflow references the contracts of the other three modules. Projects, Executio
 2. **Workflow** is the only module that changes a task's status. An answered question creates a `Continuation`. `ContinuationDispatcher` turns it into an attempt after `ProviderAuthorization` checks the current settings.
 3. **Execution** asks for permission once more right before a launch, through `IAttemptLaunchGate`. Execution declares that interface and Workflow implements it. Execution then runs the CLI, follows its output files, compares the Git state with the state before the launch, and publishes `AttemptReported`.
 4. **Workflow** pins the commit SHA, settings version, requirements version and checker version in `CaptureCandidate`.
-5. **Verification** checks out that SHA in a separate worktree, runs the matching check, saves the evidence with its checksum and publishes `CandidateChecked`.
+5. **Verification** checks out that SHA in a separate worktree, or in a fresh clone for a project's own commands, runs the matching check, saves the evidence with its checksum and publishes `CandidateChecked`.
 6. **Workflow** accepts the verdict only if every ID, SHA and version matches and the evidence is intact. A pass leads to `Verified`, a failure to another attempt, and missing evidence to `NeedsReview`.
 
 `LocalRepository` expects one root folder per project. `owner/` holds the repository checkout. The factory adds `implementation-<task>/`, `attempts/<attempt>/` for logs, `checks/` and `evidence/` next to it.
@@ -72,4 +74,4 @@ Workflow references the contracts of the other three modules. Projects, Executio
 - An agent's report never changes a status. Neither does an exit code on its own.
 - Only `Contracts/` and `<Name>Module` may be public. Every module maps the shared Inbox, Outbox and EventLog tables, but only `InfrastructureDbContext` migrates them. Architecture tests enforce both rules.
 
-Names starting with `Mock` or `Synthetic`, and `*Rehearsal`, mark fixtures or provisional code. One exception: every checker implements `ISyntheticCheck`, including the KBD-01 one.
+Names starting with `Mock` or `Synthetic`, and `*Rehearsal`, mark fixtures or provisional code. One exception: the built-in checkers implement `ISyntheticCheck`, including the KBD-01 one. `ProjectCheck`, which runs a project's own commands, is real code.

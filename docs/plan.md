@@ -82,7 +82,7 @@ Each step ends with something you can use. **Go-ahead** means the step calls a p
 
 | Step | Afterwards the factory can | Proof |
 | --- | --- | --- |
-| 1 · Any project | Register a repository with its setup and check commands, and run them on a chosen commit | The same code judges a C#, a TypeScript and a Python sample. A broken test fails in each |
+| 1 · Any project · **done** 25 December 2026 | Register a repository with its setup and check commands, and run them on a chosen commit | The same code judges a C#, a TypeScript and a Python sample. A broken test fails in each. [How to reproduce](../README.md#check-a-projects-own-commands) |
 | 2 · Real agent · go-ahead | Run Claude Code on a written task, follow its output, stop it on request or at a time limit, and record its cost | A one-file change arrives as a commit. Stop ends a running agent |
 | 3 · Full loop · go-ahead | Take a task from text to a verified commit, with automatic repair, through a small HTTP API. Tasks have a kind and the stages above from the start | The converter is built in C#, then from the same request in a second language |
 

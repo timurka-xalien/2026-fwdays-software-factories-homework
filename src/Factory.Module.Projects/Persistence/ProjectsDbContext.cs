@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Factory.Infrastructure.Persistence;
+using Factory.Module.Projects.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Factory.Module.Projects.Persistence;
@@ -35,6 +37,9 @@ internal sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> opti
         version.Property(x => x.OnQuotaExhaustion).HasColumnName("on_quota_exhaustion").HasConversion<string>();
         version.Property(x => x.AllowSecondaryMockSubscription).HasColumnName("allow_secondary_mock_subscription");
         version.Property(x => x.Verification).HasColumnName("verification_profile").HasConversion<string>();
+        version.Property(x => x.Source).HasColumnName("source").HasColumnType("jsonb").HasConversion(
+            source => JsonSerializer.Serialize(source, JsonSerializerOptions.Web),
+            json => JsonSerializer.Deserialize<ProjectSource>(json, JsonSerializerOptions.Web)!);
         version.HasIndex(x => new { x.ProjectId, x.Revision }).IsUnique();
         version.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
     }

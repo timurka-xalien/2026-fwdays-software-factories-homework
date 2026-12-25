@@ -1,6 +1,8 @@
 # Implementation handoff
 
-**Next: Step 1 of the [plan](plan.md#steps).** The owner [changed the priorities](memory.md#direction-set-by-the-owner--25-december-2026) on 25 December 2026. The factory comes first, for any technology, and the homework last. Steps 1 to 9o below are the log of finished work. The plan starts its own numbering at 1. No persistent database was provisioned, and no real model has been called.
+**Next: Step 2 of the [plan](plan.md#steps)**, a real agent. [Step 1](memory.md#plan-step-1--any-project--25-december-2026) is done: the factory judges a commit of any repository with that project's own commands. The owner [changed the priorities](memory.md#direction-set-by-the-owner--25-december-2026) on 25 December 2026. The factory comes first, for any technology, and the homework last. Steps 1 to 9o below are the log of work before the plan was rewritten. The plan starts its own numbering at 1. No persistent database was provisioned, and no real model has been called.
+
+Before coding Step 2, ask about a clone for each task and about attempt limits. The step calls a paid model, so it needs the owner's go-ahead on the day. [`ProjectCommand`](../src/Factory.Infrastructure/Local/ProjectCommand.cs) runs short configured commands. It does not supervise an agent across a controller restart.
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
 

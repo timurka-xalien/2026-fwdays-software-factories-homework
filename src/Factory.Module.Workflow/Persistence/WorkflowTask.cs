@@ -29,6 +29,7 @@ internal sealed class WorkflowTask
         {
             VerificationProfile.TwoFileDotnetV1 => CheckVersions.TwoFileDotnetV1,
             VerificationProfile.Kbd01PublicV1 => CheckVersions.Kbd01PublicV1,
+            VerificationProfile.ProjectCommandsV1 => CheckVersions.ProjectCommandsV1,
             _ => throw new InvalidOperationException("Unknown verification profile.")
         };
         work.CandidateSha = sha;

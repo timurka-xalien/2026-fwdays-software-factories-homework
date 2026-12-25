@@ -194,7 +194,7 @@ docker build -f tests/Linux.Dockerfile -t factory-rehearsal:linux .
 docker run --rm --init --network none --cpus 2 --memory 1024m -e DOTNET_PROCESSOR_COUNT=1 -e DOTNET_ThreadPool_ForceMinWorkerThreads=4 -e DOTNET_GCConserveMemory=5 factory-rehearsal:linux
 ```
 
-The build downloads the SDK, PostgreSQL and .NET dependencies. The [build context](tests/Linux.Dockerfile.dockerignore) includes the solution, SDK policy, factory sources and tests. The test process runs as the image's unprivileged user. No database, credentials, bind mount or exposed port is required on the host. The container runs migrations and the full suite with a disposable PostgreSQL cluster. Use `--init` so orphaned fixture processes can be reaped after the controller dies.
+The build downloads the SDK, PostgreSQL, Node.js, Python and .NET dependencies. The [build context](tests/Linux.Dockerfile.dockerignore) includes the solution, SDK policy, factory sources and tests. The test process runs as the image's unprivileged user. No database, credentials, bind mount or exposed port is required on the host. The container runs migrations and the full suite with a disposable PostgreSQL cluster. Use `--init` so orphaned fixture processes can be reaped after the controller dies.
 
 This exercises a controller process restart inside a running Linux container. Replacing the whole container also replaces its PID namespace. Recovery pauses on a changed or unreadable scope. The [deployment plan](docs/memory.md#agreed-controller-deployment-plan) uses the existing PostgreSQL server through `ConnectionStrings__Factory` and external named volumes for workspaces, execution logs and verification evidence. The disposable cluster belongs only to the test suite.
 
@@ -453,6 +453,65 @@ The [mixed project test](tests/Factory.WorkflowTests/ProjectVerificationTests.cs
 | C, keyboard project after the edit | Two-file .NET | Passes the build and output check. The keyboard defect is still present. |
 
 Two CLI cases cover an edit before reconciliation and a change before registration or launch of a repair. A fourth case upgrades a populated Projects database. See [how to trace the decisions](docs/run-history.md#project-verification).
+
+## Check a project's own commands
+
+A project can be any Git repository. Its settings name the repository, the base branch, an optional setup command and one or more checks. Exit code 0 from every command means passed. Anything else, including a timeout, means failed.
+
+Run the three samples without a database. They need Git, the .NET 10 SDK, Node.js 23.6 or later with npm, and Python as `python` on PATH.
+
+```powershell
+dotnet build Factory.slnx
+dotnet test tests/Factory.WorkflowTests --no-build --filter "FullyQualifiedName~ProjectCheckTests" --logger "console;verbosity=detailed"
+```
+
+The [samples](tests/Factory.WorkflowTests/LanguageSample.cs) implement one rule, price times count, in C#, TypeScript and Python. In each, the working commit passes and a commit that adds instead of multiplying fails. The same [factory code](src/Factory.Module.Verification/Features/ProjectCheck.cs) judges all three.
+
+To use it on your own repository, point the controller at an empty PostgreSQL database that you choose for the factory, and apply the migrations once.
+
+```powershell
+$env:ConnectionStrings__Factory = 'Host=127.0.0.1;Database=factory;Username=...;Password=...'
+foreach ($module in 'Projects', 'Execution', 'Workflow', 'Verification', 'Infrastructure') {
+    $project = if ($module -eq 'Infrastructure') { 'Factory.Infrastructure' } else { "Factory.Module.$module" }
+    dotnet ef database update --project "src/$project" --startup-project src/Factory.Api --context "${module}DbContext" --connection $env:ConnectionStrings__Factory
+}
+```
+
+Describe the project in a JSON file. The repository is an absolute path or a URL. `setup`, `commandTimeoutMinutes` (30) and `attemptLimit` (3) are optional.
+
+```json
+{
+  "name": "shop",
+  "repository": "D:/work/shop",
+  "base": "main",
+  "setup": "npm ci",
+  "checks": ["npm run lint", "npm test"]
+}
+```
+
+```powershell
+dotnet run --project src/Factory.Api --no-build -- project add shop.json
+dotnet run --project src/Factory.Api --no-build -- check <projectId>          # the unchanged base
+dotnet run --project src/Factory.Api --no-build -- check <projectId> <commit>
+```
+
+`check` prints the commit, the verdict, each command's exit code and the evidence file with its checksum. The output of a failed command goes to stderr.
+
+| Exit code of `check` | Meaning |
+| --- | --- |
+| 0 | Passed |
+| 1 | Failed: a command returned a non-zero code or ran past its limit |
+| 2 | The request was wrong, for example an unknown project |
+| 3 | No verdict: the repository or commit could not be fetched |
+
+Each check clones the repository into `Factory__DataDirectory` (by default `factory` under your local application data), checks out the exact commit, runs the commands there and removes the copy. Evidence stays in `evidence/`. Commands run through `cmd.exe` on Windows and `/bin/sh` on Linux, so a command that must work in both places should use only syntax both accept. They receive a short list of environment variables, not the controller's connection string.
+
+Limits of this step:
+
+- The commands run **with your user rights**. Register only repositories whose code you trust.
+- The tests come from the commit being judged. A commit that deletes a failing test passes. This is by design: [holdout tests](docs/plan.md#steps) cover it later.
+- A check run by hand is recorded in its evidence file only, not in the database.
+- Changing a project's commands has no command-line route yet. The [registry](src/Factory.Module.Projects/Contracts/IProjectRegistry.cs) supports it.
 
 ## Check launch environment
 

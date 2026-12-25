@@ -12,12 +12,36 @@ public interface ISyntheticCheck
 
 public sealed record CheckResult(Verdict Verdict, string Reason, CommandResult? Build = null, CommandResult? Run = null)
 {
+    // Project commands only: what ran, and which committed files it changed.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ProjectCommandResult>? Steps { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? ModifiedFiles { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<CheckObservation>? Observations { get; init; }
 }
 
 public sealed record CheckObservation(string Case, Verdict Verdict, string Reason,
     byte[] Expected, byte[]? Actual = null, int? ExitCode = null);
+
+// The setup and checks of one project settings version. The limit applies to each command.
+public sealed record CheckCommands(string? Setup, IReadOnlyList<string> Checks, TimeSpan CommandTimeout);
+
+// Judges any commit of a repository outside a task, such as the unchanged base of a project.
+// It writes evidence files under DataDirectory. It records no task report and publishes no event.
+public interface ICommitCheck
+{
+    Task<CommitCheckReport> CheckAsync(CommitCheckRequest request, CancellationToken token = default);
+}
+
+public sealed record CommitCheckRequest(Guid ProjectId, Guid ConfigurationVersionId, string Repository,
+    string Revision, CheckCommands Commands, string DataDirectory);
+
+// CommitSha is null when the revision could not be found.
+public sealed record CommitCheckReport(string? CommitSha, CheckResult Result, string EvidencePath,
+    string EvidenceSha256);
 
 public interface ICandidateVerifier
 {
@@ -31,10 +55,16 @@ public sealed record CheckVersions(string RequirementsVersion, string CheckerVer
 {
     public static CheckVersions TwoFileDotnetV1 { get; } = new("synthetic-output/v1", "two-file-dotnet/v1");
     public static CheckVersions Kbd01PublicV1 { get; } = new("kbd-01-public/v1", "kbd-01-utf8/v1");
+    // The commands themselves belong to the project settings version recorded beside this label.
+    public static CheckVersions ProjectCommandsV1 { get; } = new("project-settings/v1", "exit-code/v1");
 }
 
 public sealed record VerificationRequest(Guid ProjectId, Guid TaskId, Guid AttemptId,
-    Guid ConfigurationVersionId, string CandidateSha, CheckVersions Versions);
+    Guid ConfigurationVersionId, string CandidateSha, CheckVersions Versions)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CheckCommands? Commands { get; init; }
+}
 
 public enum Verdict { Passed = 1, Failed, Inconclusive }
 

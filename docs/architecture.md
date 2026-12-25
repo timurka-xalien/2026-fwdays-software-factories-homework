@@ -340,6 +340,14 @@ For a CLI writer, Execution can discover a commit before Workflow consumes `Atte
 
 Both fixtures can report `OutputMismatch`. Only a failed two-file check can supply a .NET repair instruction. The [automatic dispatcher](../src/Factory.Module.Workflow/Features/ContinuationDispatcher.cs) filters by the previous pair, then requires the .NET profile on new registration. The [launch gate](../src/Factory.Module.Workflow/Features/AttemptLaunchGate.cs) requires it again for any synthetic writer. A mismatch uses the existing Configuration question with Recheck or Stop. An already registered attempt survives a recheck. The pure mock and read-only inspection do not write files and have no profile restriction.
 
+### Step 1 of the plan: project commands
+
+[Project settings](../src/Factory.Module.Projects/Contracts/IProjectRegistry.cs) can name a repository, base branch, setup command and checks (`ProjectCommandsV1`). They are part of the immutable settings version, outside the repository, so a commit cannot change the commands that judge it. The tests those commands run do come from the commit. The owner confirmed that this is by design and that holdout tests cover it.
+
+[`ProjectCheck`](../src/Factory.Module.Verification/Features/ProjectCheck.cs) clones the repository, checks out the exact commit and runs the commands through the system shell, stopping at the first failure. It uses a clone rather than a linked worktree, because commands leave packages and build output behind and must not share the owner's `.git`. Committed files that the commands rewrote are recorded and do not change the verdict, as in a CI run.
+
+Two callers use it. `ICommitCheck` judges any commit outside a task, such as the unchanged base. It writes evidence but no report. The task path pins the settings version at capture, and Workflow sends that version's commands in the `VerificationRequest`, so a later edit does not change how a captured commit is judged.
+
 ## Agreed database boundaries
 
 Use one PostgreSQL database. Each business module owns its schema, internal EF Core `DbContext` and migrations. Other modules request data and changes through its public contracts. Keep shared messaging and history tables in a separate infrastructure schema.

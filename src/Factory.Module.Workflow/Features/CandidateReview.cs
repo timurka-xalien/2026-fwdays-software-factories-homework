@@ -113,6 +113,17 @@ internal sealed class CandidateReview(WorkflowDbContext db, IImplementationWorks
         var work = task.LatestRequest!;
         var request = new VerificationRequest(task.ProjectId, task.Id, work.AttemptId!.Value,
             work.VerificationVersionId!.Value, work.CandidateSha!, new(work.RequirementsVersion!, work.CheckerVersion!));
+        if (request.Versions == CheckVersions.ProjectCommandsV1)
+            request = request with { Commands = await PinnedCommandsAsync(request, token) };
         await verifier.VerifyAsync(repository, request, token);
+    }
+
+    // The commands of the version recorded at capture. A later edit does not change how this commit is judged.
+    private async Task<CheckCommands> PinnedCommandsAsync(VerificationRequest request, CancellationToken token)
+    {
+        var pinned = await projects.GetVersionAsync(request.ProjectId, request.ConfigurationVersionId, token);
+        var source = pinned?.Settings.Source
+            ?? throw new InvalidOperationException("The captured settings have no project commands.");
+        return new(source.Setup, source.Checks, TimeSpan.FromMinutes(source.CommandTimeoutMinutes));
     }
 }

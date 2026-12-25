@@ -48,10 +48,11 @@ public partial class CandidateReviewTests(ITestOutputHelper output) : PostgresSc
         public ITaskWorkflow Workflow => services.GetRequiredService<ITaskWorkflow>();
         public ISyntheticCheck Check => services.GetRequiredService<ISyntheticCheck>();
 
-        public async Task<TaskCheckpoint> StartAsync(VerificationProfile profile = VerificationProfile.TwoFileDotnetV1)
+        public async Task<TaskCheckpoint> StartAsync(VerificationProfile profile = VerificationProfile.TwoFileDotnetV1,
+            ProjectSource? source = null)
         {
             var project = await services.GetRequiredService<IProjectRegistry>()
-                .RegisterAsync(profile.ToString(), new ProjectSettings(2, Verification: profile));
+                .RegisterAsync(profile.ToString(), new ProjectSettings(2, Verification: profile, Source: source));
             var task = await Workflow.StartPausedAsync(project.ProjectId);
             Assert.Equal(AnswerResult.Applied,
                 await Workflow.AnswerAsync(task.TaskId, task.QuestionId, HumanAnswer.Continue));

@@ -11,5 +11,7 @@ public static class VerificationModule
     public static IServiceCollection AddVerification(this IServiceCollection services, string? connectionString)
         => services.AddFactoryDbContext<VerificationDbContext>(connectionString, VerificationDbContext.Schema)
             .AddSingleton<ISyntheticCheck, SyntheticCheck>()
+            .AddSingleton<ProjectCheck>()
+            .AddSingleton<ICommitCheck>(services => services.GetRequiredService<ProjectCheck>())
             .AddScoped<ICandidateVerifier, CandidateVerifier>();
 }
