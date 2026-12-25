@@ -46,7 +46,7 @@ internal sealed class ProjectCheck(ILogger<ProjectCheck> logger) : ICommitCheck
             if (!clone.Succeeded)
                 return (null, new(Verdict.Inconclusive, "RepositoryUnavailable") { Steps = [clone] });
 
-            sha = await ResolveAsync(directory, revision, token);
+            sha = await FindCommitAsync(directory, revision, token);
             if (sha == null)
                 return (null, new(Verdict.Inconclusive, "CommitUnavailable"));
             await GitAsync(directory, token, "checkout", "--quiet", "--detach", sha);
@@ -75,19 +75,6 @@ internal sealed class ProjectCheck(ILogger<ProjectCheck> logger) : ICommitCheck
         {
             logger.LogWarning("Could not remove the check copy {Directory}. {Error}", directory, error.Message);
         }
-    }
-
-    // A branch name means the repository's branch, which a fresh clone holds under origin/.
-    private static async Task<string?> ResolveAsync(string directory, string revision, CancellationToken token)
-    {
-        foreach (var name in new[] { $"origin/{revision}", revision })
-        {
-            var found = await LocalCommand.RunAsync(directory, "git", token,
-                "rev-parse", "--verify", "--quiet", "--end-of-options", name + "^{commit}");
-            if (found.ExitCode == 0)
-                return found.Output.Trim();
-        }
-        return null;
     }
 
     private static async Task<CheckResult> RunCommandsAsync(string directory, CheckCommands commands,

@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** The owner changed the priorities on 25 December 2026. Follow the [direction](#direction-set-by-the-owner--25-december-2026) and the rewritten [plan](plan.md). The old Step 9 stops at 9o. [Step 1 of the plan](#plan-step-1--any-project--25-december-2026) is done. Step 2 is next.
+**Resume here.** The owner changed the priorities on 25 December 2026. Follow the [direction](#direction-set-by-the-owner--25-december-2026) and the rewritten [plan](plan.md). The old Step 9 stops at 9o. [Step 1 of the plan](#plan-step-1--any-project--25-december-2026) is done. [Step 2](#plan-step-2--real-agent--25-december-2026) is done, and proven on a real model on Windows. Next is Step 3. Its database is chosen and its setup script is waiting for the owner to run it.
 
 ## Direction set by the owner · 25 December 2026
 
@@ -412,6 +412,34 @@ Not shown: a repository of the owner's, a private remote, a setup that downloads
 
 The [plan](plan.md#decisions) lists each decision, when it is needed and what Claude recommends. Isolation tests for the VPS also remain open and come after daily local use.
 
+## Plan Step 2 · real agent · 25 December 2026
+
+`run`, `follow` and `stop` on the command line give an agent a written task in its own clone. See [how to use it](../README.md#give-an-agent-a-task) and the [design](architecture.md#step-2-of-the-plan-a-real-agent). The owner asked for an agent-agnostic core, so Claude Code sits behind `ICodingAgent` in its own folder and an architecture test keeps it there.
+
+Choices made while building, not discussed with the owner: the factory removes the clone's remote, commits as `Factory agent` with signing off, keeps results in a separate bare repository per project, counts a stash or a switched branch as unfinished, passes the task on standard input and fixes the agent's instructions in code. A running server follows every unfinished run without an opt-in. The new settings keys are `agent`, `model` and `agentTimeLimitMinutes`.
+
+Found while checking by hand: on Windows, `dotnet run` puts the controller in a job that ends every process it started, so the agent did not survive a restart there. The controller started as `dotnet Factory.Api.dll` is in no such job and the agent survives. The factory now warns when it is in such a job. Other launchers may do the same without being detected.
+
+Verified on 25 December 2026 with the stand-in. The build had zero warnings and errors. All 159 tests passed on Windows with disposable PostgreSQL 14 and in Linux Docker with PostgreSQL 16. By hand on Windows, a run survived its controller being killed, `stop` from a second command ended another, and `dotnet run` printed the warning. `preflight claude` observed a Claude login without calling a model. The new migrations applied to disposable databases only. Two earlier runs failed because of the computer, not the code: it slept during a Windows run, and it ran out of virtual memory during a Linux run.
+
+Proven on a real model on 25 December 2026, with the owner's go-ahead: two runs of Claude Code 2.1.327 on Haiku 5.5, subscription billing, a synthetic repository and a disposable database, on Windows. A one-file change arrived as a commit in 16 seconds, at an estimated 0.0046 USD, 39,440 input and 735 output tokens. `stop` ended the second run and both its `claude.exe` and the `ping` it had started. The token field names match what the factory reads. No tool servers loaded, only built-in plugins and skills.
+
+Found by those runs:
+- **The owner's `~/.claude/CLAUDE.md` is loaded** despite `--setting-sources project`, so a run depends on a personal file. The documentation does not say which switch prevents it. `claudeMdExcludes` passed through `--settings` is the candidate and needs a real run to verify.
+- **The agent's tool list includes tools that reach outside its clone**, such as `SendMessage`, `ListAgents` and `RemoteTrigger`. Whether they work in a headless run was not tried. `--disallowedTools` can remove them.
+
+**Decided by the owner on 25 December 2026: leave both as they are.** Agent runs keep loading the owner's `CLAUDE.md` and keep those tools.
+
+Not shown: a real model run on Linux, API key billing, a private remote, a large repository or a setup that downloads packages. A run stopped or timed out records no cost. Run folders are never removed.
+
+## Plan Step 3 · database · 25 December 2026
+
+**Decided by the owner:** real work lives in a new database on the owner's installed PostgreSQL 14, rather than a separate server or a container. [Initialize-Database.ps1](../scripts/Initialize-Database.ps1) creates it and applies the migrations, and [factory.ps1](../scripts/factory.ps1) runs the controller against it. The connection string is kept in a file outside the repository that only that launcher reads, because a user environment variable would also reach tests that start the server.
+
+Checked on 25 December 2026 under Windows PowerShell 5.1 against a throwaway server: first run, second run without the administrator password, `project add` and the server's health through `factory.ps1`, and refusal of a same-named database owned by someone else. Not shown: the owner's real server, or Linux.
+
+An agent runs as the owner's user, so it can read the saved password and change the factory's records, its own task status included.
+
 ## Next session
 
-Start Step 2 of the [plan](plan.md). First ask about a clone for each task instead of a linked worktree, and about the limits for an attempt. Keep the converter for the factory to implement. A live model call still needs the owner's go-ahead. Settle the [findings](#review--25-december-2026) about the output parser and child processes before the first live run.
+The owner runs the [database script](../scripts/Initialize-Database.ps1) once. Step 3 then connects runs to tasks, checks and the next attempt. Keep the converter for the factory to implement. The new launcher has neither of the [findings](#review--25-december-2026) about the output parser and child processes.

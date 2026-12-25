@@ -184,6 +184,151 @@ namespace Factory.Module.Execution.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Factory.Module.Execution.Persistence.AgentRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Agent")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("agent");
+
+                    b.Property<string>("Base")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("base");
+
+                    b.PrimitiveCollection<string[]>("Baseline")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("baseline");
+
+                    b.Property<string>("Billing")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("billing");
+
+                    b.Property<string>("CommitSha")
+                        .HasColumnType("text")
+                        .HasColumnName("commit_sha");
+
+                    b.Property<Guid>("ConfigurationVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("configuration_version_id");
+
+                    b.Property<decimal?>("CostUsd")
+                        .HasColumnType("numeric")
+                        .HasColumnName("cost_usd");
+
+                    b.Property<string>("DataDirectory")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("data_directory");
+
+                    b.Property<DateTimeOffset?>("Deadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deadline");
+
+                    b.Property<string>("Ending")
+                        .HasColumnType("text")
+                        .HasColumnName("ending");
+
+                    b.Property<int?>("ExitCode")
+                        .HasColumnType("integer")
+                        .HasColumnName("exit_code");
+
+                    b.PrimitiveCollection<string[]>("Extensions")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("extensions");
+
+                    b.Property<long?>("InputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<string>("Message")
+                        .HasColumnType("text")
+                        .HasColumnName("message");
+
+                    b.Property<string>("Model")
+                        .HasColumnType("text")
+                        .HasColumnName("model");
+
+                    b.Property<long>("OutputOffset")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_offset");
+
+                    b.Property<long?>("OutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<int?>("Pid")
+                        .HasColumnType("integer")
+                        .HasColumnName("pid");
+
+                    b.PrimitiveCollection<string[]>("Problems")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("problems");
+
+                    b.Property<string>("ProcessScope")
+                        .HasColumnType("text")
+                        .HasColumnName("process_scope");
+
+                    b.Property<long?>("ProcessStarted")
+                        .HasColumnType("bigint")
+                        .HasColumnName("process_started");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_id");
+
+                    b.Property<string>("Repository")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("repository");
+
+                    b.Property<string>("SessionId")
+                        .HasColumnType("text")
+                        .HasColumnName("session_id");
+
+                    b.Property<string>("StartingSha")
+                        .HasColumnType("text")
+                        .HasColumnName("starting_sha");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("state");
+
+                    b.Property<DateTimeOffset?>("StopRequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("stop_requested_at");
+
+                    b.Property<bool?>("Succeeded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("succeeded");
+
+                    b.Property<string>("Task")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("task");
+
+                    b.Property<TimeSpan>("TimeLimit")
+                        .HasColumnType("interval")
+                        .HasColumnName("time_limit");
+
+                    b.Property<int?>("Turns")
+                        .HasColumnType("integer")
+                        .HasColumnName("turns");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("agent_runs", "execution");
+                });
+
             modelBuilder.Entity("Factory.Module.Execution.Persistence.Attempt", b =>
                 {
                     b.Property<Guid>("Id")

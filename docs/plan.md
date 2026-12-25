@@ -92,7 +92,7 @@ Each step ends with something you can use. **Go-ahead** means the step calls a p
 | Step | Afterwards the factory can | Proof |
 | --- | --- | --- |
 | 1 · Any project · **done** 25 December 2026 | Register a repository with its setup and check commands, and run them on a chosen commit | The same code judges a C#, a TypeScript and a Python sample. A broken test fails in each. [How to reproduce](../README.md#check-a-projects-own-commands) |
-| 2 · Real agent · go-ahead | Run Claude Code on a written task, follow its output, stop it on request or at a time limit, and record its cost | A one-file change arrives as a commit. Stop ends a running agent |
+| 2 · Real agent · go-ahead · **done**, real model proven on Windows | Run Claude Code on a written task, follow its output, stop it on request or at a time limit, and record its cost | A one-file change arrives as a commit. Stop ends a running agent |
 | 3 · Full loop · go-ahead | Take a task from text to a verified commit, with automatic repair, through a small HTTP API. Tasks have a kind and the stages above from the start | The converter is built in C#, then from the same request in a second language |
 
 Step 3 is the first milestone. From there on, every change to the factory can be tried on real work.
@@ -175,7 +175,7 @@ Three protections are not rare cases, so they stay: limits on time and attempts,
 
 | Decision | Before step | Recommendation |
 | --- | --- | --- |
-| Which database holds real work | 3 | A new database on your existing PostgreSQL |
+| Which database holds real work | 3 | **Decided:** a new database on your existing PostgreSQL, made by `scripts/Initialize-Database.ps1` |
 | Default limits per attempt | 3 | 3 attempts, 30 minutes each, adjustable per project. The Step 2 proof uses 5 minutes and Haiku, as the owner decided |
 | Who writes holdout tests | 5 | A separate agent drafts them from the request or specification, you approve |
 | How the panel is built | 8 | Our own React screens for tasks, with the charts and layout of [Factory Control Room](https://github.com/koldovsky/project-factory-dashboard). Its task workspace is tied to its own engine |

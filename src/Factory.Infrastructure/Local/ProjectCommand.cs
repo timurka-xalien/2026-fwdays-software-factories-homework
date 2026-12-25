@@ -81,22 +81,32 @@ public static class ProjectCommand
             return new(command, exitCode, output.ToString());
     }
 
+    // What a configured command, or an agent running such commands, gets instead of the controller's environment.
+    public static Dictionary<string, string> ToolEnvironment()
+    {
+        var environment = new Dictionary<string, string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var key in Inherited)
+            if (Environment.GetEnvironmentVariable(key) is { } value)
+                environment[key] = value;
+        // Tools must neither wait for a person nor leave build servers holding the files.
+        environment["CI"] = "true";
+        environment["GIT_TERMINAL_PROMPT"] = "0";
+        environment["GCM_INTERACTIVE"] = "never";
+        environment["GIT_NO_REPLACE_OBJECTS"] = "1";
+        environment["MSBUILDDISABLENODEREUSE"] = "1";
+        environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
+        environment["UseSharedCompilation"] = "false";
+        environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
+        environment["DOTNET_NOLOGO"] = "1";
+        return environment;
+    }
+
     private static void SetEnvironment(ProcessStartInfo start)
     {
         start.Environment.Clear();
-        foreach (var key in Inherited)
-            if (Environment.GetEnvironmentVariable(key) is { } value)
-                start.Environment[key] = value;
-        // Tools must neither wait for a person nor leave build servers holding the files.
-        start.Environment["CI"] = "true";
-        start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        start.Environment["GCM_INTERACTIVE"] = "never";
-        start.Environment["GIT_NO_REPLACE_OBJECTS"] = "1";
-        start.Environment["MSBUILDDISABLENODEREUSE"] = "1";
-        start.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "false";
-        start.Environment["UseSharedCompilation"] = "false";
-        start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
-        start.Environment["DOTNET_NOLOGO"] = "1";
+        foreach (var (key, value) in ToolEnvironment())
+            start.Environment[key] = value;
     }
 
     private static async Task KeepTailAsync(StreamReader reader, StringBuilder output)

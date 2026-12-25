@@ -50,4 +50,22 @@ public class ValidationTests
         await Assert.ThrowsAsync<ArgumentException>(() => projects.RegisterAsync("Mock",
             new ProjectSettings(1, Source: valid)));
     }
+
+    [Fact]
+    public async Task Reject_agent_settings_that_could_not_be_passed_to_an_agent()
+    {
+        await using var provider = new ServiceCollection().AddProjects(null).BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var projects = scope.ServiceProvider.GetRequiredService<IProjectRegistry>();
+        foreach (var agent in new[]
+        {
+            new AgentSettings(Name: " "),
+            new AgentSettings(Model: ""),
+            new AgentSettings(Model: "--dangerous"),
+            new AgentSettings(Model: "two words"),
+            new AgentSettings(TimeLimitMinutes: 0)
+        })
+            await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+                projects.RegisterAsync("Mock", new ProjectSettings(1, Agent: agent)));
+    }
 }

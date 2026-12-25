@@ -6,7 +6,7 @@ namespace Factory.Module.Execution.Features.Cli;
 // Controlled fixture only. Every child inherits the CLI's fresh session. The writer never spawns.
 internal static class LinuxSession
 {
-    private static string Scope()
+    internal static string Scope()
     {
         var ns = new FileInfo("/proc/self/ns/pid").LinkTarget ?? throw new IOException("Missing PID namespace.");
         return File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim() + "/" + ns;
@@ -17,18 +17,18 @@ internal static class LinuxSession
     internal static bool SameScope(CliRun run) =>
         File.ReadAllText(Path.Combine(run.DirectoryPath, "linux-scope")) == Scope();
 
-    // /proc/<pid>/stat fields 3, 6 and 22. The executable name may contain spaces and parentheses.
-    internal static (bool Exited, int Session, long Start) Read(int pid)
+    // /proc/<pid>/stat fields 3, 4, 6 and 22. The executable name may contain spaces and parentheses.
+    internal static (bool Exited, int Session, long Start, int Parent) Read(int pid)
     {
         var stat = File.ReadAllText($"/proc/{pid}/stat");
         var end = stat.LastIndexOf(')');
         if (end < 0 || end + 2 >= stat.Length)
             throw new IOException("Invalid process metadata.");
         var fields = stat[(end + 2)..].Split(' ');
-        if (fields.Length < 20 || !int.TryParse(fields[3], out int session) ||
-            !long.TryParse(fields[19], out long start))
+        if (fields.Length < 20 || !int.TryParse(fields[1], out int parent) ||
+            !int.TryParse(fields[3], out int session) || !long.TryParse(fields[19], out long start))
             throw new IOException("Invalid session or process start.");
-        return (fields[0] is "Z" or "X", session, start);
+        return (fields[0] is "Z" or "X", session, start, parent);
     }
 
     internal static bool ConfirmedEmpty(CliRun run)

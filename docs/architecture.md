@@ -481,3 +481,28 @@ Step 7 implements the quota checkpoint. `GetAsync` returns the latest question, 
 | Stop | The task ends and retains both attempts and decisions for inspection. |
 
 The provisional `AllowSecondaryMockSubscription` flag defaults to false. With subscription billing, Primary is available and Secondary requires opt-in. A switch is checked at the answer and again at dispatch. Revocation in between leaves a blocked request with the version and reason. A later edit cannot automatically release a blocked task. No setting grants live provider access. SignalR, real quota detection and real reset signals remain open.
+
+## Step 2 of the plan: a real agent
+
+One run is one agent given one written task. It is not yet part of a task's life: Step 3 connects runs to Workflow, checks and repair. Until then the [command line](../README.md#give-an-agent-a-task) starts them.
+
+| Stage | What happens | Where it can end |
+| --- | --- | --- |
+| Preparing | Clone the source, make the task's branch, remove the remote, run setup | Failed, Stopped, Lost |
+| Running | Follow the agent's output file, enforce the time limit and stop requests | |
+| Collecting | Inspect the clone with Git and store the commit | Finished, Unfinished, Failed, TimedOut, Stopped |
+
+**The agent is one replaceable part.** [`ICodingAgent`](../src/Factory.Module.Execution/Features/Agents/ICodingAgent.cs) has two duties: say how to launch the agent for an assignment, and translate one line of its output into the factory's terms. [Claude Code](../src/Factory.Module.Execution/Features/Agents/ClaudeCode/ClaudeCodeAgent.cs) is the only implementation. Codex needs a second folder and one registration line. An architecture test fails if anything else depends on a particular agent. The clone, the process, the limits, the leftover check and the record are the same for every agent.
+
+**The agent does not depend on the controller.** The task is its standard input and its output goes to files. On Windows it runs in its own job object, which its children join. On Linux it leads its own session. A new controller identifies the process by number and start time, and on Linux also by boot and PID namespace, reads what it missed and carries on. Stopping ends the job on Windows. On Linux it ends the session and the descendants that left it.
+
+**Git decides whether work is finished.** The agent's report can only count against it: an error or a crash fails the run even with a clean commit. The factory compares the clone with its state after setup, so files that setup changed are not blamed on the agent. Its own Git calls in the clone turn off hooks and file system monitors, which the agent could have configured there.
+
+**Results are kept apart from the source.** A commit that builds on the starting one is fetched into `projects/<projectId>/candidates.git`. Clones are made from the source repository, which never receives unmerged work.
+
+What remains open:
+
+- A program that leaves the agent's job on Windows, or both its session and its parent on Linux, survives a stop.
+- A run stopped or timed out has no cost figure. Claude Code reports cost only in its final message.
+- Whether Claude Code still loads the user's own `CLAUDE.md` with only project settings is not documented and not yet tried.
+- Step 12 runs the agent as another user. The factory's Git calls in the agent's clone then need more care than switching hooks off, because repository configuration can name programs to run.

@@ -190,6 +190,10 @@ namespace Factory.Module.Projects.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("Agent")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("agent");
+
                     b.Property<bool>("AllowSecondaryMockSubscription")
                         .HasColumnType("boolean")
                         .HasColumnName("allow_secondary_mock_subscription");

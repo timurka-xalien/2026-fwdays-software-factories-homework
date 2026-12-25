@@ -28,6 +28,19 @@ public sealed class LocalRepository
         return result.Output.TrimEnd('\r', '\n');
     }
 
+    // A branch name means the source's branch, which a fresh clone holds under origin/.
+    public static async Task<string?> FindCommitAsync(string directory, string revision, CancellationToken token)
+    {
+        foreach (var name in new[] { $"origin/{revision}", revision })
+        {
+            var found = await LocalCommand.RunAsync(directory, "git", token,
+                "rev-parse", "--verify", "--quiet", "--end-of-options", name + "^{commit}");
+            if (found.ExitCode == 0)
+                return found.Output.Trim();
+        }
+        return null;
+    }
+
     public async Task ValidateWorktreeAsync(string directory, CancellationToken token)
     {
         var root = await GitAsync(directory, token, "rev-parse", "--show-toplevel");

@@ -8,7 +8,12 @@ public sealed record CommandResult(int ExitCode, string Output, string Error);
 // Short-lived tools for controlled local fixtures only. Live agents need durable process supervision.
 public static class LocalCommand
 {
-    public static async Task<CommandResult> RunAsync(string directory, string executable,
+    public static Task<CommandResult> RunAsync(string directory, string executable,
+        CancellationToken token, params string[] arguments)
+        => RunAsync(directory, executable, userGitConfiguration: false, token, arguments);
+
+    // The user's Git configuration applies when the factory must see files as the user's own tools do.
+    public static async Task<CommandResult> RunAsync(string directory, string executable, bool userGitConfiguration,
         CancellationToken token, params string[] arguments)
     {
         token.ThrowIfCancellationRequested();
@@ -33,8 +38,11 @@ public static class LocalCommand
             if (Environment.GetEnvironmentVariable(key) is { } value)
                 start.Environment[key] = value;
         }
-        start.Environment["GIT_CONFIG_GLOBAL"] = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
-        start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+        if (!userGitConfiguration)
+        {
+            start.Environment["GIT_CONFIG_GLOBAL"] = OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+            start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+        }
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
         start.Environment["GIT_NO_REPLACE_OBJECTS"] = "1";
         start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";

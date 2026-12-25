@@ -24,6 +24,12 @@ if (args is ["preflight", ..])
     return;
 }
 
+if (args is ["run" or "follow" or "stop", ..])
+{
+    Environment.ExitCode = await AgentCli.RunAsync(args);
+    return;
+}
+
 if (args is ["project", ..] or ["check", ..])
 {
     Environment.ExitCode = await ProjectCli.RunAsync(args);
@@ -45,12 +51,14 @@ namespace Factory.Api
             var connectionString = builder.Configuration.GetConnectionString("Factory");
             builder.Services.AddInfrastructure(connectionString);
             builder.Services.AddProjects(connectionString);
-            builder.Services.AddExecution(connectionString);
+            builder.Services.AddExecution(connectionString, FactoryConfiguration.Agents(builder.Configuration));
             builder.Services.AddVerification(connectionString);
             builder.Services.AddWorkflow(connectionString);
             if (!string.IsNullOrWhiteSpace(connectionString))
             {
                 builder.Services.AddHostedService<OutboxWorker>();
+                if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+                    builder.Services.AddHostedService<AgentRunWorker>();
                 var mock = builder.Configuration.GetValue<bool>("Factory:EnableMockExecution");
                 var recover = (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) &&
                     builder.Configuration.GetValue<bool>("Factory:EnableCliRehearsalRecovery");

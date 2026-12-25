@@ -87,7 +87,8 @@ internal sealed class ProjectRegistry(ProjectsDbContext db) : IProjectRegistry
             OnQuotaExhaustion = settings.OnQuotaExhaustion,
             AllowSecondaryMockSubscription = settings.AllowSecondaryMockSubscription,
             Verification = settings.Verification,
-            Source = settings.Source
+            Source = settings.Source,
+            Agent = settings.Agent
         };
         db.Versions.Add(version);
         return version;
@@ -105,7 +106,17 @@ internal sealed class ProjectRegistry(ProjectsDbContext db) : IProjectRegistry
             throw new ArgumentException("Project commands need a source, and only they use one.", nameof(settings));
         if (settings.Source is { } source)
             Validate(source);
+        if (settings.Agent is { } agent)
+        {
+            // Both become command-line values, so neither may look like an option or hold a space.
+            if (!IsName(agent.Name) || agent.Model != null && !IsName(agent.Model))
+                throw new ArgumentException("An agent and a model are single words.", nameof(settings));
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(agent.TimeLimitMinutes);
+        }
     }
+
+    private static bool IsName(string? value)
+        => !string.IsNullOrEmpty(value) && value[0] != '-' && !value.Any(char.IsWhiteSpace);
 
     private static void Validate(ProjectSource source)
     {

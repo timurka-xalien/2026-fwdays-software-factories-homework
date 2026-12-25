@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A C#/.NET 10 controller that runs coding agents as a factory. It takes a task, launches an agent CLI in its own Git worktree, pins the resulting commit SHA, has that exact commit checked independently, and pauses when a decision belongs to the owner. It must work for projects in any technology and of any size. The keyboard converter in `docs/KBD-01.md` is the etalon: the factory builds it again after a change to show that it still works.
 
-Nothing calls a real model yet. `CliRehearsal` can only launch the test stand-in from `tests/Factory.ClaudeStandIn`. The remaining steps, their order and the open decisions are in [docs/plan.md](docs/plan.md). The owner wants the whole factory finished before the homework, and unlikely failures left for later.
+`run` on the command line gives Claude Code a written task in its own clone ([README](README.md#give-an-agent-a-task)). It is not yet connected to tasks or checks. It has run on a real model only in the Step 2 proof: tests use the stand-in from `tests/Factory.ClaudeStandIn`, as does the older `CliRehearsal`. The factory core is agent-agnostic. What differs between agents stays in its own folder under `Features/Agents` behind `ICodingAgent`, because Codex support comes later. The remaining steps, their order and the open decisions are in [docs/plan.md](docs/plan.md). The owner wants the whole factory finished before the homework, and unlikely failures left for later.
 
 ## Working with the owner
 
@@ -28,14 +28,18 @@ Run from this folder so that `global.json` selects the .NET 10 SDK. After an edi
 
 ```powershell
 dotnet build Factory.slnx
-dotnet test Factory.slnx --no-build        # without a database: 50 pass, 97 are skipped
+dotnet test Factory.slnx --no-build        # without a database: 52 pass, 107 are skipped
 
 # One class or test
 dotnet test tests/Factory.WorkflowTests --no-build --filter "FullyQualifiedName~Kbd01CheckTests"
 
-# All 147 tests against a throwaway PostgreSQL that the script creates and removes
+# All 159 tests against a throwaway PostgreSQL that the script creates and removes
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~Automatic_repair_"
+
+# Permanent database: create or update it, then run the built controller against it
+powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/Initialize-Database.ps1
+./scripts/factory.ps1 run <projectId> task.txt
 
 # Controller. GET /health returns Healthy. The workers start only with ConnectionStrings__Factory set.
 dotnet run --project src/Factory.Api --no-build --urls http://127.0.0.1:5080
@@ -48,9 +52,9 @@ The project check tests also need Node.js 23.6 or later with npm, and Python as 
 
 The database script needs Git, `dotnet-ef` 10, the PostgreSQL command-line tools and PowerShell 7.4+ on PATH. If `pwsh` is missing, `dotnet tool install --global PowerShell` provides it.
 
-The database suite is slow because `CliRehearsalTests` holds 50 of its 97 tests and runs them one after another. To finish sooner, start two or three runs with different filters at the same time. Each run creates its own PostgreSQL.
+The database suite is slow because `CliRehearsalTests` holds 50 of its 107 tests and runs them one after another. To finish sooner, start two or three runs with different filters at the same time. Each run creates its own PostgreSQL.
 
-Changes to `ProjectCommand`, `WindowsAgent`, `WindowsJob`, `LinuxAgent`, `LinuxSession` or `LinuxSpawn` also need the Docker run described in `README.md`. Do not run the Windows and Docker suites at the same time. Together they exhausted memory once.
+Changes to `ProjectCommand`, `WindowsAgent`, `WindowsJob`, `LinuxAgent`, `LinuxSession`, `LinuxSpawn` or `Features/Agents/Processes` also need the Docker run described in `README.md`. Do not run the Windows and Docker suites at the same time. Together they exhausted memory once.
 
 ## How a task moves through the code
 
@@ -64,6 +68,8 @@ Workflow references the contracts of the other three modules. Projects, Executio
 6. **Workflow** accepts the verdict only if every ID, SHA and version matches and the evidence is intact. A pass leads to `Verified`, a failure to another attempt, and missing evidence to `NeedsReview`.
 
 `LocalRepository` expects one root folder per project. `owner/` holds the repository checkout. The factory adds `implementation-<task>/`, `attempts/<attempt>/` for logs, `checks/` and `evidence/` next to it.
+
+An agent run (`Features/Agents/AgentRuns`) is separate from this flow until Step 3. Its records are in `execution.agent_runs` and its files under the data directory.
 
 ## Rules that are easy to break
 

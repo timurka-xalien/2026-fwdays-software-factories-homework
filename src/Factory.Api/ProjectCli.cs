@@ -26,7 +26,8 @@ internal static class ProjectCli
     };
 
     private sealed record SettingsFile(string Name, string Repository, string Base, IReadOnlyList<string> Checks,
-        string? Setup = null, int CommandTimeoutMinutes = 30, int AttemptLimit = 3);
+        string? Setup = null, int CommandTimeoutMinutes = 30, int AttemptLimit = 3,
+        string Agent = "claude-code", string? Model = null, int AgentTimeLimitMinutes = 30);
 
     // 0 passed or registered, 1 failed, 2 the request was wrong, 3 no verdict.
     public static async Task<int> RunAsync(string[] args)
@@ -47,9 +48,7 @@ internal static class ProjectCli
                 return await AddAsync(projects, file);
             if (args is ["check", var id, .. var rest] && rest.Length <= 1 && Guid.TryParse(id, out var projectId))
             {
-                var data = builder.Configuration["Factory:DataDirectory"] ?? Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
-                        Environment.SpecialFolderOption.Create), "factory");
+                var data = FactoryConfiguration.DataDirectory(builder.Configuration);
                 return await CheckAsync(projects, scope.ServiceProvider.GetRequiredService<ICommitCheck>(),
                     projectId, rest.SingleOrDefault(), data);
             }
@@ -68,7 +67,8 @@ internal static class ProjectCli
         var source = new ProjectSource(settings.Repository, settings.Base, settings.Setup, settings.Checks,
             settings.CommandTimeoutMinutes);
         var project = await projects.RegisterAsync(settings.Name, new ProjectSettings(settings.AttemptLimit,
-            Verification: VerificationProfile.ProjectCommandsV1, Source: source));
+            Verification: VerificationProfile.ProjectCommandsV1, Source: source,
+            Agent: new AgentSettings(settings.Agent, settings.Model, settings.AgentTimeLimitMinutes)));
         Console.WriteLine(JsonSerializer.Serialize(new { project.ProjectId, project.VersionId }, Json));
         return 0;
     }

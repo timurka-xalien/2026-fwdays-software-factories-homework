@@ -513,6 +513,76 @@ Limits of this step:
 - A check run by hand is recorded in its evidence file only, not in the database.
 - Changing a project's commands has no command-line route yet. The [registry](src/Factory.Module.Projects/Contracts/IProjectRegistry.cs) supports it.
 
+## Set up a permanent database
+
+The factory keeps projects, tasks and runs in PostgreSQL. With PostgreSQL installed and `psql` and `dotnet-ef` 10 on PATH, run this once from the repository folder:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/Initialize-Database.ps1
+```
+
+`psql` asks for the password of the `postgres` administrator, which is not stored. The [script](scripts/Initialize-Database.ps1) creates a login and a database named `factory`, applies the migrations and saves the connection string in `factory/database.txt` under your local application data folder. Run it again after a change that adds a migration. That needs no administrator password. Use `-Port`, `-Admin` or `-Database` for other values.
+
+`./scripts/factory.ps1` runs the built controller with that connection, so `ConnectionStrings__Factory` need not be set in your shell. Tests never read the saved file. Both scripts were checked with Windows PowerShell 5.1, not on Linux.
+
+## Give an agent a task
+
+The factory clones the project for the task, runs its setup command and starts the agent. The agent works and commits in that clone. The factory follows it, stops it at the time limit, checks that nothing was left uncommitted and keeps the commit. [How a run works](docs/architecture.md#step-2-of-the-plan-a-real-agent).
+
+The only agent so far is Claude Code, expected at `~/.local/bin/claude` (`claude.exe` on Windows) and signed in. Set `Factory__ClaudeCodeExecutable` if it is elsewhere.
+
+**This calls a paid model and lets it run any command with your user rights.** It can read your files and use your saved Git access. The agent does not load your user settings, hooks or MCP servers. **It does load your personal `~/.claude/CLAUDE.md`** when the run folder is under your home folder, and Claude Code still offers it tools such as `SendMessage` and `RemoteTrigger`. Give it only repositories and tasks you trust.
+
+Register the project as [above](#check-a-projects-own-commands), with three more optional keys:
+
+```json
+{
+  "name": "shop",
+  "repository": "D:/work/shop",
+  "base": "main",
+  "checks": ["npm test"],
+  "agent": "claude-code",
+  "model": "haiku",
+  "agentTimeLimitMinutes": 5
+}
+```
+
+The agent's time limit defaults to 30 minutes and the model to the agent's own default. Write the task in a text file.
+
+```powershell
+./scripts/factory.ps1 project add shop.json
+./scripts/factory.ps1 run <projectId> task.txt
+```
+
+`run` prints the run ID, then what the agent does, then a JSON report.
+
+| Command | Use |
+| --- | --- |
+| `stop <runId>` | Stop the agent and everything it started, from any terminal |
+| `follow <runId>` | Watch a run again, for example after closing the first terminal |
+
+Closing or restarting the controller does not stop the agent. **On Windows, start it as above or as `dotnet Factory.Api.dll`, not with `dotnet run`**: that puts the controller in a job that ends every process it started. The factory warns when it finds itself in such a job. A running server follows every unfinished run, and so does `follow`. A time limit that passed while neither was running is enforced when one of them returns.
+
+| State | Meaning |
+| --- | --- |
+| Finished | A new commit on the task's branch, and nothing left uncommitted, untracked or stashed |
+| Unfinished | The agent ended well, but the work is not all committed. `problems` names what is left |
+| Failed | The clone or setup failed, or the agent reported an error or crashed |
+| TimedOut, Stopped | The factory ended the agent |
+| Lost | The controller stopped before the agent was recorded as started |
+
+The exit code of `run` and `follow` is 0 for Finished, 1 for the other endings, 2 for a wrong request and 3 for Lost.
+
+**Finished does not mean correct.** Nothing has run the project's checks yet. The commit is in `candidateRepository`, so read it with `git -C <candidateRepository> show <commitSha>`. The factory never writes to the source repository. An agent allowed any command still could.
+
+Each run keeps its clone, the task, the agent's raw output and `setup.log` under `runs/<runId>` in `Factory__DataDirectory`. Nothing removes them yet.
+
+Test all of this without a model or cost. A [stand-in](tests/Factory.ClaudeStandIn/ScriptedAgent.cs) behaves as Claude Code does:
+
+```powershell
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~AgentRunTests"
+```
+
 ## Check launch environment
 
 The owner chooses which account to use. Switching from one subscription login to another requires no factory approval or Recheck. The factory stores no account ID. The project still selects subscription or API-key authentication. Configuring both remains an error.

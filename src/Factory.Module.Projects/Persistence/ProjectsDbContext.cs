@@ -40,6 +40,9 @@ internal sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> opti
         version.Property(x => x.Source).HasColumnName("source").HasColumnType("jsonb").HasConversion(
             source => JsonSerializer.Serialize(source, JsonSerializerOptions.Web),
             json => JsonSerializer.Deserialize<ProjectSource>(json, JsonSerializerOptions.Web)!);
+        version.Property(x => x.Agent).HasColumnName("agent").HasColumnType("jsonb").HasConversion(
+            agent => JsonSerializer.Serialize(agent, JsonSerializerOptions.Web),
+            json => JsonSerializer.Deserialize<AgentSettings>(json, JsonSerializerOptions.Web)!);
         version.HasIndex(x => new { x.ProjectId, x.Revision }).IsUnique();
         version.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
     }

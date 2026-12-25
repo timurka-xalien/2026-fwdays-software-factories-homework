@@ -52,7 +52,7 @@ ORDER BY 1;
             $expected += 'projects.projects', 'projects.configuration_versions'
         }
         if ($module -eq 'Execution') {
-            $expected += 'execution.attempts', 'execution.cli_runs'
+            $expected += 'execution.agent_runs', 'execution.attempts', 'execution.cli_runs'
         }
         if ($module -eq 'Workflow') {
             $expected += 'workflow.tasks', 'workflow.questions', 'workflow.human_decisions', 'workflow.continuations', 'workflow.authorization_checks'

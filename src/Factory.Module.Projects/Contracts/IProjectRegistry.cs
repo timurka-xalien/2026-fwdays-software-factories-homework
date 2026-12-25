@@ -27,7 +27,12 @@ public sealed record ProjectSettings(
     QuotaPolicy OnQuotaExhaustion = QuotaPolicy.AskHuman,
     bool AllowSecondaryMockSubscription = false,
     VerificationProfile Verification = VerificationProfile.TwoFileDotnetV1,
-    ProjectSource? Source = null);
+    ProjectSource? Source = null,
+    AgentSettings? Agent = null);
+
+// Which coding agent works on the project's tasks. Model and time limit are passed to it as they are.
+// A null model leaves the agent's own default.
+public sealed record AgentSettings(string Name = "claude-code", string? Model = null, int TimeLimitMinutes = 30);
 
 // Where a project lives and how to judge a commit of it. Required by, and only used with, ProjectCommandsV1.
 // Setup and checks run through the system shell, so they can use any technology.

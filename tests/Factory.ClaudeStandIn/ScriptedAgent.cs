@@ -1,0 +1,106 @@
+using System.Diagnostics;
+using System.Text.Json;
+
+// Behaves like Claude Code in print mode, without a model. The task on standard input is a script with one
+// step per line, and each step is reported as a tool call, its result included.
+internal static class ScriptedAgent
+{
+    public static async Task<int> RunAsync(string[] args)
+    {
+        // For assertions on how it was launched. Values of secrets are never written.
+        await Console.Error.WriteLineAsync("args " + JsonSerializer.Serialize(args));
+        await Console.Error.WriteLineAsync("environment " + JsonSerializer.Serialize(
+            Environment.GetEnvironmentVariables().Keys.Cast<string>().Order()));
+
+        var session = Value(args, "--session-id");
+        Emit(new
+        {
+            type = "system", subtype = "init", session_id = session, model = Value(args, "--model"),
+            mcp_servers = Array.Empty<object>(), plugins = Array.Empty<object>()
+        });
+
+        var turns = 0;
+        while (await Console.In.ReadLineAsync() is { } line)
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                continue;
+            var parts = line.Trim().Split(' ', 2);
+            var (step, value) = (parts[0], parts.Length > 1 ? parts[1] : "");
+            turns++;
+            Emit(new
+            {
+                type = "assistant",
+                message = new { content = new[] { new { type = "tool_use", name = step, input = new { command = value } } } }
+            });
+            switch (step)
+            {
+                case "write":
+                    var file = value.Split(' ', 2);
+                    await File.AppendAllTextAsync(file[0], (file.Length > 1 ? file[1] : "") + "\n");
+                    break;
+                case "commit":
+                    Git("add", "--all");
+                    Git("commit", "--quiet", "--message", value);
+                    break;
+                case "stash":
+                    Git("stash", "push", "--quiet", "--include-untracked");
+                    break;
+                case "git":
+                    Git(value.Split(' '));
+                    break;
+                case "wait":
+                    await Task.Delay(int.Parse(value));
+                    break;
+                case "spawn":
+                    // A program that outlives this step, like a dev server a real agent starts.
+                    var start = new ProcessStartInfo(Environment.ProcessPath!, ["--sleep", "60000"]);
+                    if (value == "detached" && OperatingSystem.IsLinux())
+                        start = new("setsid", [Environment.ProcessPath!, "--sleep", "60000"]);
+                    start.UseShellExecute = false;
+                    using (var child = Process.Start(start)!)
+                        await Console.Error.WriteLineAsync($"child {child.Id}");
+                    break;
+                case "large":
+                    Emit(new { type = "user", message = new { content = new string('x', int.Parse(value)) } });
+                    break;
+                case "crash":
+                    return 3;
+                case "fail":
+                    Emit(Result(session, "success", true, "API Error: scripted", turns));
+                    return 1;
+                default:
+                    throw new InvalidOperationException($"Unknown step '{step}'.");
+            }
+            Emit(new { type = "user", message = new { content = new[] { new { type = "tool_result", content = "ok" } } } });
+        }
+        Emit(Result(session, "success", false, "Done.", turns));
+        return 0;
+    }
+
+    private static object Result(string? session, string subtype, bool error, string result, int turns) => new
+    {
+        type = "result", subtype, is_error = error, result, session_id = session, num_turns = turns,
+        total_cost_usd = 0.0123m,
+        usage = new { input_tokens = 10, cache_creation_input_tokens = 20, cache_read_input_tokens = 30, output_tokens = 40 }
+    };
+
+    private static void Emit(object record)
+    {
+        Console.WriteLine(JsonSerializer.Serialize(record));
+        Console.Out.Flush();
+    }
+
+    private static string? Value(string[] args, string name)
+    {
+        var index = Array.IndexOf(args, name);
+        return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+    }
+
+    private static void Git(params string[] arguments)
+    {
+        using var process = Process.Start(new ProcessStartInfo("git", arguments) { UseShellExecute = false })!;
+        process.WaitForExit();
+        if (process.ExitCode != 0)
+            throw new InvalidOperationException($"git {arguments[0]} failed.");
+    }
+}

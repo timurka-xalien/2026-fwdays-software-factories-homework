@@ -17,7 +17,12 @@ internal sealed class LinuxAgent(int pid, SafeFileHandle handle) : CliProcess
         LinuxSession.RecordScope(logs);
         // Probe support before starting a writer.
         using var probe = Open(Environment.ProcessId) ?? throw new IOException("Cannot inspect controller.");
-        var child = LinuxSpawn.Start(image, prompt, directory, logs, route);
+        return Adopt(LinuxSpawn.Start(image, prompt, directory, logs, route), image);
+    }
+
+    // Takes over a child this controller has just spawned into its own session, and reaps it.
+    internal static LinuxAgent Adopt(int child, string image)
+    {
         LinuxAgent? agent = null;
         try
         {

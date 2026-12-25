@@ -3,6 +3,15 @@ using System.Text.Json;
 using LibGit2Sharp;
 
 // Offline executable. Only the test host deploys it.
+if (args is ["--sleep", var milliseconds])
+{
+    await Task.Delay(int.Parse(milliseconds));
+    return 0;
+}
+// Launched the way the factory launches Claude Code.
+if (args.Contains("--session-id"))
+    return await ScriptedAgent.RunAsync(args);
+
 if (Environment.GetEnvironmentVariable("PGPASSWORD") != null || !File.Exists("note.txt"))
     return 2;
 

@@ -26,7 +26,7 @@ namespace Factory.Module.Workflow.Persistence.Migrations
 
             // Older pending requests did not record the intended check. Never infer it from today's default.
             migrationBuilder.Sql("""
-                UPDATE workflow.tasks SET status = 'NeedsReview' WHERE status = 'AwaitingVerification'
+                UPDATE workflow.tasks SET status = 'NeedsReview' WHERE status = 'AwaitingVerification';
                 """);
         }
 
