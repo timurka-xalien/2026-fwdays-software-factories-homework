@@ -83,7 +83,7 @@ pwsh -NoProfile -File ./tests/Test-Migrations.ps1
 
 The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Projects adds `projects` and `configuration_versions`. Execution adds `attempts` and `cli_runs`. Workflow adds `tasks`, `questions`, `human_decisions`, `continuations` and `authorization_checks`. Verification adds `reports`. Infrastructure adds `inbox`, `outbox` and `event_log`.
 
-On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final eighteen tables. The API reads `ConnectionStrings__Factory` when configured and never migrates on startup. Keep connection settings outside Git.
+On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final eighteen tables. The API takes its connection from [appsettings.json](#set-up-a-permanent-database) or `ConnectionStrings__Factory` and [migrates on startup](#set-up-a-permanent-database).
 
 For future migrations use the owning project with `--startup-project src/Factory.Api`, `--context <Name>DbContext` and `--output-dir Persistence/Migrations`. Change the generated migration class to `internal` before rerunning the visibility checks.
 
@@ -107,7 +107,7 @@ Expect 131 passes with no skips across Architecture (9), Messaging (8), Projects
 | Fifty events with an unknown version precede a supported event | The unsupported messages remain pending. The next page still runs. |
 | An update, deletion or truncation targets the EventLog | PostgreSQL rejects the statement. |
 
-With `ConnectionStrings__Factory` set, the API [worker](src/Factory.Api/OutboxWorker.cs) polls immediately and waits two seconds between scans. With no connection configured the health endpoint runs alone. Workflow subscribes to Execution's `AttemptReported` event. See [delivery behavior](docs/architecture.md#step-4-delivery-behavior) for the limits of these checks.
+With a connection string configured, the API [worker](src/Factory.Api/OutboxWorker.cs) polls immediately and waits two seconds between scans. With an empty one the health endpoint runs alone. Workflow subscribes to Execution's `AttemptReported` event. See [delivery behavior](docs/architecture.md#step-4-delivery-behavior) for the limits of these checks.
 
 ## Check project history
 
@@ -467,15 +467,7 @@ dotnet test tests/Factory.WorkflowTests --no-build --filter "FullyQualifiedName~
 
 The [samples](tests/Factory.WorkflowTests/LanguageSample.cs) implement one rule, price times count, in C#, TypeScript and Python. In each, the working commit passes and a commit that adds instead of multiplying fails. The same [factory code](src/Factory.Module.Verification/Features/ProjectCheck.cs) judges all three.
 
-To use it on your own repository, point the controller at an empty PostgreSQL database that you choose for the factory, and apply the migrations once.
-
-```powershell
-$env:ConnectionStrings__Factory = 'Host=127.0.0.1;Database=factory;Username=...;Password=...'
-foreach ($module in 'Projects', 'Execution', 'Workflow', 'Verification', 'Infrastructure') {
-    $project = if ($module -eq 'Infrastructure') { 'Factory.Infrastructure' } else { "Factory.Module.$module" }
-    dotnet ef database update --project "src/$project" --startup-project src/Factory.Api --context "${module}DbContext" --connection $env:ConnectionStrings__Factory
-}
-```
+To use it on your own repository, [set up the database connection](#set-up-a-permanent-database).
 
 Describe the project in a JSON file. The repository is an absolute path or a URL. `setup`, `commandTimeoutMinutes` (30) and `attemptLimit` (3) are optional.
 
@@ -515,15 +507,9 @@ Limits of this step:
 
 ## Set up a permanent database
 
-The factory keeps projects, tasks and runs in PostgreSQL. With PostgreSQL installed and `psql` and `dotnet-ef` 10 on PATH, run this once from the repository folder:
+The factory keeps projects, tasks and runs in PostgreSQL. [appsettings.json](src/Factory.Api/appsettings.json) holds the connection, for a local server. The `ConnectionStrings__Factory` environment variable overrides it. Anyone who can log in to this database can change the commands the factory runs.
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/Initialize-Database.ps1
-```
-
-`psql` asks for the password of the `postgres` administrator, which is not stored. The [script](scripts/Initialize-Database.ps1) creates a login and a database named `factory`, applies the migrations and saves the connection string in `factory/database.txt` under your local application data folder. Run it again after a change that adds a migration. That needs no administrator password. Use `-Port`, `-Admin` or `-Database` for other values.
-
-`./scripts/factory.ps1` runs the built controller with that connection, so `ConnectionStrings__Factory` need not be set in your shell. Tests never read the saved file. Both scripts were checked with Windows PowerShell 5.1, not on Linux.
+The controller prepares the database itself. Both the server and the commands create it if it is missing and apply any new migration before doing anything else. The login needs the right to create databases, or an empty database that it owns. [How](src/Factory.Api/FactoryDatabase.cs). `dotnet ef` commands do not migrate the configured database.
 
 ## Give an agent a task
 
@@ -550,8 +536,9 @@ Register the project as [above](#check-a-projects-own-commands), with three more
 The agent's time limit defaults to 30 minutes and the model to the agent's own default. Write the task in a text file.
 
 ```powershell
-./scripts/factory.ps1 project add shop.json
-./scripts/factory.ps1 run <projectId> task.txt
+$factory = 'src/Factory.Api/bin/Debug/net10.0/Factory.Api.dll'
+dotnet $factory project add shop.json
+dotnet $factory run <projectId> task.txt
 ```
 
 `run` prints the run ID, then what the agent does, then a JSON report.

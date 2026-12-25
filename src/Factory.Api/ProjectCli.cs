@@ -32,11 +32,13 @@ internal static class ProjectCli
     // 0 passed or registered, 1 failed, 2 the request was wrong, 3 no verdict.
     public static async Task<int> RunAsync(string[] args)
     {
-        var builder = Host.CreateApplicationBuilder();
+        var builder = Host.CreateApplicationBuilder(FactoryConfiguration.HostSettings());
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         var connectionString = builder.Configuration.GetConnectionString("Factory");
         if (string.IsNullOrWhiteSpace(connectionString))
-            return Refuse("Set ConnectionStrings__Factory to the factory's migrated database.");
+            return Refuse("Set ConnectionStrings__Factory to the factory's database.");
+        if (!await FactoryDatabase.PrepareAsync(connectionString))
+            return 2;
         builder.Services.AddInfrastructure(connectionString).AddProjects(connectionString)
             .AddVerification(connectionString);
         using var host = builder.Build();

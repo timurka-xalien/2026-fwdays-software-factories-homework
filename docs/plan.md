@@ -175,7 +175,7 @@ Three protections are not rare cases, so they stay: limits on time and attempts,
 
 | Decision | Before step | Recommendation |
 | --- | --- | --- |
-| Which database holds real work | 3 | **Decided:** a new database on your existing PostgreSQL, made by `scripts/Initialize-Database.ps1` |
+| Which database holds real work | 3 | **Decided:** a new database on your existing PostgreSQL, with its connection in `appsettings.json` |
 | Default limits per attempt | 3 | 3 attempts, 30 minutes each, adjustable per project. The Step 2 proof uses 5 minutes and Haiku, as the owner decided |
 | Who writes holdout tests | 5 | A separate agent drafts them from the request or specification, you approve |
 | How the panel is built | 8 | Our own React screens for tasks, with the charts and layout of [Factory Control Room](https://github.com/koldovsky/project-factory-dashboard). Its task workspace is tied to its own engine |

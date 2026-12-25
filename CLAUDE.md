@@ -37,11 +37,7 @@ dotnet test tests/Factory.WorkflowTests --no-build --filter "FullyQualifiedName~
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~Automatic_repair_"
 
-# Permanent database: create or update it, then run the built controller against it
-powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/Initialize-Database.ps1
-./scripts/factory.ps1 run <projectId> task.txt
-
-# Controller. GET /health returns Healthy. The workers start only with ConnectionStrings__Factory set.
+# Controller. GET /health returns Healthy. With a connection string configured, the server and every command first create and migrate that database, and the workers start. appsettings.json holds the owner's local one, so a test must pass its own.
 dotnet run --project src/Factory.Api --no-build --urls http://127.0.0.1:5080
 
 # New migration. Then change the generated class to internal.

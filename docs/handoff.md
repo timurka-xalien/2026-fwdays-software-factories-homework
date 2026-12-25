@@ -1,6 +1,6 @@
 # Implementation handoff
 
-**Next: Step 3** of the [plan](plan.md#steps). The [runner](memory.md#plan-step-2--real-agent--25-december-2026) is built and proven on a real model on Windows. The owner chose a new database on the installed PostgreSQL and has to run the [setup script](../scripts/Initialize-Database.ps1) once. The owner [changed the priorities](memory.md#direction-set-by-the-owner--25-december-2026) on 25 December 2026: the factory comes first, for any technology, and the homework last. Steps 1 to 9o below are the log of work before the plan was rewritten. The plan starts its own numbering at 1.
+**Next: Step 3** of the [plan](plan.md#steps). The [runner](memory.md#plan-step-2--real-agent--25-december-2026) is built and proven on a real model on Windows. The owner chose a database on the installed PostgreSQL. The controller [creates and migrates](memory.md#plan-step-3--database--25-december-2026) it on start. The owner [changed the priorities](memory.md#direction-set-by-the-owner--25-december-2026) on 25 December 2026: the factory comes first, for any technology, and the homework last. Steps 1 to 9o below are the log of work before the plan was rewritten. The plan starts its own numbering at 1.
 
 The proof runs showed that the owner's `CLAUDE.md` is loaded and that the agent is offered tools such as `SendMessage` and `RemoteTrigger`. The owner decided to leave both as they are. Step 3 connects runs to Workflow, checks and repair.
 

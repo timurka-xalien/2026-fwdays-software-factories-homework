@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** The owner changed the priorities on 25 December 2026. Follow the [direction](#direction-set-by-the-owner--25-december-2026) and the rewritten [plan](plan.md). The old Step 9 stops at 9o. [Step 1 of the plan](#plan-step-1--any-project--25-december-2026) is done. [Step 2](#plan-step-2--real-agent--25-december-2026) is done, and proven on a real model on Windows. Next is Step 3. Its database is chosen and its setup script is waiting for the owner to run it.
+**Resume here.** The owner changed the priorities on 25 December 2026. Follow the [direction](#direction-set-by-the-owner--25-december-2026) and the rewritten [plan](plan.md). The old Step 9 stops at 9o. [Step 1 of the plan](#plan-step-1--any-project--25-december-2026) is done. [Step 2](#plan-step-2--real-agent--25-december-2026) is done, and proven on a real model on Windows. Next is Step 3. Its database is chosen, and the controller creates it on first start.
 
 ## Direction set by the owner · 25 December 2026
 
@@ -434,12 +434,15 @@ Not shown: a real model run on Linux, API key billing, a private remote, a large
 
 ## Plan Step 3 · database · 25 December 2026
 
-**Decided by the owner:** real work lives in a new database on the owner's installed PostgreSQL 14, rather than a separate server or a container. [Initialize-Database.ps1](../scripts/Initialize-Database.ps1) creates it and applies the migrations, and [factory.ps1](../scripts/factory.ps1) runs the controller against it. The connection string is kept in a file outside the repository that only that launcher reads, because a user environment variable would also reach tests that start the server.
+**Decided by the owner:**
 
-Checked on 25 December 2026 under Windows PowerShell 5.1 against a throwaway server: first run, second run without the administrator password, `project add` and the server's health through `factory.ps1`, and refusal of a same-named database owned by someone else. Not shown: the owner's real server, or Linux.
+- Real work lives in a database on the owner's installed PostgreSQL 14, rather than a separate server or a container.
+- The connection string works as in the owner's other .NET service: a local value in [appsettings.json](../src/Factory.Api/appsettings.json), overridden by `ConnectionStrings__Factory`. The controller reads the file from beside its DLL.
+- The database is local, and committing its login in that file is accepted.
+- The controller migrates on start. [FactoryDatabase](../src/Factory.Api/FactoryDatabase.cs) creates a missing database and applies pending migrations, for the server and every command. It runs after the point where `dotnet ef` stops the program, so design-time commands never touch the configured database.
 
-An agent runs as the owner's user, so it can read the saved password and change the factory's records, its own task status included.
+An agent runs as the owner's user and can read the connection, so it can change the factory's records, its own task status included.
 
 ## Next session
 
-The owner runs the [database script](../scripts/Initialize-Database.ps1) once. Step 3 then connects runs to tasks, checks and the next attempt. Keep the converter for the factory to implement. The new launcher has neither of the [findings](#review--25-december-2026) about the output parser and child processes.
+Step 3 connects runs to tasks, checks and the next attempt. Keep the converter for the factory to implement. The new launcher has neither of the [findings](#review--25-december-2026) about the output parser and child processes.

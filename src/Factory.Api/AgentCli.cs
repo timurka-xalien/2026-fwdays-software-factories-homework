@@ -26,11 +26,13 @@ internal static class AgentCli
     // 0 the agent finished its task, 1 it did not, 2 the request was wrong, 3 the run was lost.
     public static async Task<int> RunAsync(string[] args)
     {
-        var builder = Host.CreateApplicationBuilder();
+        var builder = Host.CreateApplicationBuilder(FactoryConfiguration.HostSettings());
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         var connectionString = builder.Configuration.GetConnectionString("Factory");
         if (string.IsNullOrWhiteSpace(connectionString))
-            return Refuse("Set ConnectionStrings__Factory to the factory's migrated database.");
+            return Refuse("Set ConnectionStrings__Factory to the factory's database.");
+        if (!await FactoryDatabase.PrepareAsync(connectionString))
+            return 2;
         builder.Services.AddInfrastructure(connectionString).AddProjects(connectionString)
             .AddExecution(connectionString, FactoryConfiguration.Agents(builder.Configuration));
         using var host = builder.Build();

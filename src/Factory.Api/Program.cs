@@ -37,6 +37,14 @@ if (args is ["project", ..] or ["check", ..])
 }
 
 var app = FactoryHost.Build(args);
+
+// After Build, where `dotnet ef` stops the program, so its commands never migrate the configured database.
+var database = app.Configuration.GetConnectionString("Factory");
+if (!string.IsNullOrWhiteSpace(database) && !await FactoryDatabase.PrepareAsync(database))
+{
+    Environment.ExitCode = 1;
+    return;
+}
 await app.RunAsync();
 
 namespace Factory.Api
@@ -45,7 +53,8 @@ namespace Factory.Api
     {
         public static WebApplication Build(string[] args)
         {
-            var builder = WebApplication.CreateBuilder(args);
+            var builder = WebApplication.CreateBuilder(
+                new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
             builder.Services.AddHealthChecks();
 
             var connectionString = builder.Configuration.GetConnectionString("Factory");
