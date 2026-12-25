@@ -21,6 +21,7 @@ This takes precedence over older entries below where they conflict.
 - Each task works in [its own clone](plan.md#where-agents-and-checks-run). This replaces the linked worktrees agreed earlier in this file. The owner chose it after comparing both layouts.
 - On Windows the agent may run [any command](plan.md#where-agents-and-checks-run) as the owner. The owner's personal MCP servers and hooks are not loaded into it.
 - A running agent keeps running when the controller restarts, and the new controller resumes following it. This keeps the earlier [local restart policy](run-history.md#agreed-local-restart-policy) for the real agent.
+- The factory core is agent-agnostic. Code specific to one agent lives in dedicated classes, because Codex support comes later.
 - The Step 2 proof runs Haiku with a 5-minute limit. The default limit for projects is still a proposal.
 - The agent commits its own work and removes its temporary files, and its instructions say so. The factory verifies that nothing is left uncommitted or untracked. If the work still looks unfinished, the factory runs the next attempt. See [when work counts as finished](plan.md#when-the-agents-work-counts-as-finished).
 - In Step 1 the check commands come from project settings and the tests they run come from the judged commit. The owner confirmed that this is by design: holdout tests cover a commit that weakens its own tests.
