@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** The owner changed the priorities on 25 December 2026. Follow the [direction](#direction-set-by-the-owner--25-december-2026) and the rewritten [plan](plan.md). The old Step 9 stops at 9o. [Step 1 of the plan](#plan-step-1--any-project--25-december-2026) is done. [Step 2](#plan-step-2--real-agent--25-december-2026) is done, and proven on a real model on Windows. Next is Step 3. Its database is chosen, and the controller creates it on first start.
+**Resume here.** The owner changed the priorities on 25 December 2026. Follow the [direction](#direction-set-by-the-owner--25-december-2026) and the rewritten [plan](plan.md). The old Step 9 stops at 9o. [Step 1 of the plan](#plan-step-1--any-project--25-december-2026) is done. [Step 2](#plan-step-2--real-agent--25-december-2026) is done, and proven on a real model on Windows. [Step 3](#plan-step-3--the-full-loop--26-december-2026) is built and tested with the stand-in. Next is its proof on a real model, which needs the owner's go-ahead.
 
 ## Direction set by the owner · 25 December 2026
 
@@ -24,6 +24,7 @@ This takes precedence over older entries below where they conflict.
 - The factory core is agent-agnostic. Code specific to one agent lives in dedicated classes, because Codex support comes later.
 - The Step 2 proof runs Haiku with a 5-minute limit. The default limit for projects is still a proposal.
 - The agent commits its own work and removes its temporary files, and its instructions say so. The factory verifies that nothing is left uncommitted or untracked. If the work still looks unfinished, the factory runs the next attempt. See [when work counts as finished](plan.md#when-the-agents-work-counts-as-finished).
+- **No checker written by hand for one project** (26 December 2026). A generic factory will not have one for, say, a casino simulator or a team statistics website. A task is judged by the project's own commands. Holdout tests drafted by an agent and review by another model add independence later. Propose only mechanisms that work for any project.
 - In Step 1 the check commands come from project settings and the tests they run come from the judged commit. The owner confirmed that this is by design: holdout tests cover a commit that weakens its own tests.
 
 ## Agreed with the owner
@@ -443,6 +444,20 @@ Not shown: a real model run on Linux, API key billing, a private remote, a large
 
 An agent runs as the owner's user and can read the connection, so it can change the factory's records, its own task status included.
 
+Verified on 25 December 2026: all 162 tests passed on Windows with disposable PostgreSQL, and `dotnet ef` left the configured database alone. The controller created the owner's database, applied 24 migrations and started healthy, and a second start applied none. Not shown: Linux, though nothing here is specific to an operating system.
+
+## Plan Step 3 · the full loop · 26 December 2026
+
+A written task sent over the [HTTP API](../README.md#take-a-task-to-a-verified-commit) goes to a verified commit: a check of the unchanged project, agent runs in one clone per task, the project's commands on the exact commit, and repair until the attempt limit. See the [design](architecture.md#step-3-of-the-plan-the-full-loop).
+
+Asked before coding what should judge the converter, the owner rejected a per-task acceptance script. See the [direction](#direction-set-by-the-owner--25-december-2026). The plan's limits of 3 attempts and 30 minutes were proposed with it and not changed.
+
+Choices made while building, not discussed with the owner: tasks have their own tables beside the rehearsal's, one task is worked on at a time, each attempt is a new conversation that gets the task and what was wrong, a verified commit is kept but not merged, the only task kind is `Code`, and the API has no login but refuses callers from other computers, other host names and requests that are not JSON.
+
+Verified on 26 December 2026 with the stand-in. The build had zero warnings and errors. All 170 tests passed on Windows with disposable PostgreSQL: 168 in one full run, then two rehearsal tests after their event receipt counts were narrowed to their own handler, since `CandidateChecked` now has two. The README commands ran in Windows PowerShell 5.1 against a built controller: the first commit failed the check, the second passed, Russian text arrived intact and the source was untouched.
+
+Not shown: a real model, Linux (no OS-specific code changed), a subscription that runs out, a commit that cannot be judged, a time limit inside a task, or two controllers moving the same task.
+
 ## Next session
 
-Step 3 connects runs to tasks, checks and the next attempt. Keep the converter for the factory to implement. The new launcher has neither of the [findings](#review--25-december-2026) about the output parser and child processes.
+Prove Step 3 on a real model after the owner's go-ahead: the converter in C#, then from the same request in a second language. Each starting repository holds only build files that pass their checks. The request text contains some of the [KBD-01](KBD-01.md) examples. Keep the converter for the factory to implement. Then Step 4, the setup agent.

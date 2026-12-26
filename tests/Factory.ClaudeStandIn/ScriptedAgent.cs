@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 
 // Behaves like Claude Code in print mode, without a model. The task on standard input is a script with one
-// step per line, and each step is reported as a tool call, its result included.
+// step per line, and each step is reported as a tool call, its result included. A step starting with "first:"
+// runs only on a task's first attempt, one starting with "retry:" only when the factory tells of an earlier one.
 internal static class ScriptedAgent
 {
     public static async Task<int> RunAsync(string[] args)
@@ -19,9 +21,22 @@ internal static class ScriptedAgent
             mcp_servers = Array.Empty<object>(), plugins = Array.Empty<object>()
         });
 
+        // Claude Code reads UTF-8, whatever the console's code page is.
+        using var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
+        var assignment = await input.ReadToEndAsync();
+        // What the factory appends for a later attempt is not part of the script.
+        var sections = assignment.Split("## Earlier attempts", 2);
+        var retry = sections.Length > 1;
+        await Console.Error.WriteLineAsync("assignment " + JsonSerializer.Serialize(assignment));
+
         var turns = 0;
-        while (await Console.In.ReadLineAsync() is { } line)
+        foreach (var written in sections[0].Split('\n'))
         {
+            var line = written.Trim();
+            if (line.StartsWith(retry ? "retry:" : "first:", StringComparison.Ordinal))
+                line = line[6..];
+            else if (line.StartsWith("first:", StringComparison.Ordinal) || line.StartsWith("retry:", StringComparison.Ordinal))
+                continue;
             if (string.IsNullOrWhiteSpace(line))
                 continue;
             var parts = line.Trim().Split(' ', 2);

@@ -47,7 +47,7 @@ internal sealed class ExecutionDbContext(DbContextOptions<ExecutionDbContext> op
         agent.ToTable("agent_runs");
         agent.HasKey(x => x.Id);
         agent.Ignore(x => x.Directory).Ignore(x => x.WorkDirectory).Ignore(x => x.Branch)
-            .Ignore(x => x.CandidateRepository).Ignore(x => x.Ended);
+            .Ignore(x => x.TaskDirectory).Ignore(x => x.CandidateRepository).Ignore(x => x.Ended);
         agent.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
         agent.Property(x => x.ProjectId).HasColumnName("project_id");
         agent.Property(x => x.ConfigurationVersionId).HasColumnName("configuration_version_id");
@@ -58,6 +58,7 @@ internal sealed class ExecutionDbContext(DbContextOptions<ExecutionDbContext> op
         agent.Property(x => x.Repository).HasColumnName("repository");
         agent.Property(x => x.Base).HasColumnName("base");
         agent.Property(x => x.DataDirectory).HasColumnName("data_directory");
+        agent.Property(x => x.TaskId).HasColumnName("task_id");
         agent.Property(x => x.State).HasColumnName("state").HasConversion<string>();
         agent.Property(x => x.Model).HasColumnName("model");
         agent.Property(x => x.StartingSha).HasColumnName("starting_sha");

@@ -55,7 +55,8 @@ ORDER BY 1;
             $expected += 'execution.agent_runs', 'execution.attempts', 'execution.cli_runs'
         }
         if ($module -eq 'Workflow') {
-            $expected += 'workflow.tasks', 'workflow.questions', 'workflow.human_decisions', 'workflow.continuations', 'workflow.authorization_checks'
+            $expected += 'workflow.tasks', 'workflow.questions', 'workflow.human_decisions', 'workflow.continuations', 'workflow.authorization_checks',
+                'workflow.agent_tasks', 'workflow.agent_attempts', 'workflow.agent_questions'
         }
         if ($module -eq 'Verification') {
             $expected += 'verification.reports'

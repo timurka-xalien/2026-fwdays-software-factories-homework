@@ -316,6 +316,10 @@ namespace Factory.Module.Execution.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("task");
 
+                    b.Property<Guid?>("TaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("task_id");
+
                     b.Property<TimeSpan>("TimeLimit")
                         .HasColumnType("interval")
                         .HasColumnName("time_limit");

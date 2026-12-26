@@ -8,7 +8,7 @@ using Factory.Module.Projects.Contracts;
 
 namespace Factory.Api;
 
-// The way to give an agent a task until the HTTP API exists. It starts no web server and no worker.
+// One agent run on a written task, without checks or repair. Tasks go through the HTTP API.
 internal static class AgentCli
 {
     private const string Usage = """

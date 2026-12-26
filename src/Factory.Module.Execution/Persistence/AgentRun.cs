@@ -15,6 +15,7 @@ internal sealed class AgentRun
     public required string Repository { get; init; }
     public required string Base { get; init; }
     public required string DataDirectory { get; init; }
+    public Guid? TaskId { get; init; }
     public AgentRunState State { get; set; } = AgentRunState.Preparing;
     public string? Model { get; set; }
     public string? StartingSha { get; set; }
@@ -40,8 +41,10 @@ internal sealed class AgentRun
     public string[] Problems { get; set; } = [];
 
     public string Directory => Path.Combine(DataDirectory, "runs", Id.ToString("N"));
-    public string WorkDirectory => Path.Combine(Directory, "work");
-    public string Branch => $"factory/{Id:N}";
+    // A task keeps one clone for all its runs. Each run keeps its own output.
+    public string? TaskDirectory => TaskId is { } task ? Path.Combine(DataDirectory, "tasks", task.ToString("N")) : null;
+    public string WorkDirectory => Path.Combine(TaskDirectory ?? Directory, "work");
+    public string Branch => $"factory/{TaskId ?? Id:N}";
     // Results live apart from the source repository, so a later clone does not receive them.
     public string CandidateRepository => Path.Combine(DataDirectory, "projects", ProjectId.ToString("N"), "candidates.git");
 

@@ -19,8 +19,21 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
     public Task<VerificationReport?> FindAsync(Guid attemptId, CancellationToken token)
         => db.Reports.AsNoTracking().SingleOrDefaultAsync(r => r.AttemptId == attemptId, token);
 
-    public async Task<VerificationReport> VerifyAsync(LocalRepository repository, VerificationRequest request,
+    public Task<VerificationReport> VerifyAsync(LocalRepository repository, VerificationRequest request,
         CancellationToken token)
+        => VerifyAsync(repository.Root, repository.Owner, repository, request, token);
+
+    public Task<VerificationReport> VerifyCommitAsync(string repository, string dataDirectory,
+        VerificationRequest request, CancellationToken token)
+    {
+        if (request.Commands == null)
+            throw new InvalidOperationException("Only project commands judge a commit outside a task worktree.");
+        return VerifyAsync(Path.GetFullPath(dataDirectory), repository, null, request, token);
+    }
+
+    // Checks and evidence go under root. The commit comes from source. A worktree check needs the checkout too.
+    private async Task<VerificationReport> VerifyAsync(string root, string source, LocalRepository? repository,
+        VerificationRequest request, CancellationToken token)
     {
         RequireCommitId(request.CandidateSha);
         if ((request.Commands != null) != (request.Versions == CheckVersions.ProjectCommandsV1))
@@ -40,7 +53,7 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
         }
 
         var id = Guid.NewGuid().ToString("N");
-        var directory = Path.Combine(repository.Root, "checks", id);
+        var directory = Path.Combine(root, "checks", id);
         var created = false;
         CheckResult result;
         try
@@ -48,16 +61,16 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
             if (request.Commands is { } commands)
             {
                 // A separate clone: project commands leave packages and build output behind.
-                result = (await projectCheck.RunAsync(repository.Owner, request.CandidateSha, commands, directory,
+                result = (await projectCheck.RunAsync(source, request.CandidateSha, commands, directory,
                     token)).Result;
             }
             else
             {
-                await GitAsync(repository.Owner, token, "worktree", "add", "--detach", directory, request.CandidateSha);
+                await GitAsync(source, token, "worktree", "add", "--detach", directory, request.CandidateSha);
                 created = true;
-                await RequireCleanCheckoutAsync(repository, directory, request.CandidateSha, token);
+                await RequireCleanCheckoutAsync(repository!, directory, request.CandidateSha, token);
                 result = await check!.RunAsync(directory, token);
-                await RequireCleanCheckoutAsync(repository, directory, request.CandidateSha, token);
+                await RequireCleanCheckoutAsync(repository!, directory, request.CandidateSha, token);
             }
         }
         catch (Exception error) when (error is IOException or Win32Exception or TimeoutException or UnauthorizedAccessException)
@@ -66,15 +79,15 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
         }
 
         // Failed publication must leave the worktree available for investigation.
-        var report = await SaveReportAsync(repository, id, request, result, token);
+        var report = await SaveReportAsync(root, id, request, result, token);
         if (request.Commands != null)
             projectCheck.Remove(directory);
         if (created)
         {
             try
             {
-                await RequireCleanCheckoutAsync(repository, directory, request.CandidateSha, token);
-                await GitAsync(repository.Owner, token, "worktree", "remove", directory);
+                await RequireCleanCheckoutAsync(repository!, directory, request.CandidateSha, token);
+                await GitAsync(source, token, "worktree", "remove", directory);
             }
             catch (Exception error) when (error is IOException or Win32Exception or TimeoutException or UnauthorizedAccessException)
             {
@@ -94,10 +107,10 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
             throw new IOException("Unexpected verification checkout.");
     }
 
-    private async Task<VerificationReport> SaveReportAsync(LocalRepository repository, string id,
+    private async Task<VerificationReport> SaveReportAsync(string root, string id,
         VerificationRequest request, CheckResult result, CancellationToken token)
     {
-        var path = Path.Combine(repository.Root, "evidence", id + ".json");
+        var path = Path.Combine(root, "evidence", id + ".json");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
@@ -126,6 +139,16 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
         {
             db.ChangeTracker.Clear();
         }
+    }
+
+    public async Task<ProjectCommandResult?> ReadFailureAsync(VerificationReport report, CancellationToken token)
+    {
+        if (report.Verdict != Verdict.Failed || !await EvidenceIntactAsync(report, token))
+            return null;
+        await using var file = File.OpenRead(report.EvidencePath);
+        using var evidence = await JsonDocument.ParseAsync(file, cancellationToken: token);
+        var result = evidence.RootElement.GetProperty("result").Deserialize<CheckResult>();
+        return result?.Steps?.LastOrDefault(step => !step.Succeeded);
     }
 
     public async Task<bool> EvidenceIntactAsync(VerificationReport report, CancellationToken token)

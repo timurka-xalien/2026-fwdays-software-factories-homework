@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using Factory.Infrastructure.Messaging;
 using Factory.Infrastructure.Persistence;
 using Factory.Module.Execution.Contracts;
 using Factory.Module.Execution.Features.Agents.Processes;
@@ -50,14 +51,15 @@ internal sealed class AgentRuns(ExecutionDbContext db, IEnumerable<ICodingAgent>
             ConfigurationVersionId = request.ConfigurationVersionId, Agent = agent.Name, Model = request.Model,
             Billing = request.Billing, TimeLimit = request.TimeLimit, Task = request.Task,
             Repository = request.Repository, Base = request.Base,
-            DataDirectory = Path.GetFullPath(request.DataDirectory)
+            DataDirectory = Path.GetFullPath(request.DataDirectory), TaskId = request.TaskId
         };
         db.AgentRuns.Add(run);
         await db.SaveChangesAsync(token);
 
         try
         {
-            var (sha, baseline) = await AgentWorkspace.PrepareAsync(run, request.Setup, request.CommandTimeout, token);
+            var (sha, baseline) = await AgentWorkspace.PrepareAsync(run, request.Since, request.Setup,
+                request.CommandTimeout, token);
             var launch = agent.Prepare(new(run.Id, Instructions, run.Task, request.Model, run.Billing));
             await ChangeAsync(run.Id, AgentRunState.Preparing, current =>
             {
@@ -143,6 +145,7 @@ internal sealed class AgentRuns(ExecutionDbContext db, IEnumerable<ICodingAgent>
             AgentProcess.KillAll(runId, null);
             run.State = run.StopRequestedAt != null ? AgentRunState.Stopped : AgentRunState.Lost;
             run.Problems = ["The controller stopped while preparing the run."];
+            PublishIfEnded(run);
         }
         else if (run.State == AgentRunState.Running)
             Observe(run);
@@ -266,8 +269,17 @@ internal sealed class AgentRuns(ExecutionDbContext db, IEnumerable<ICodingAgent>
         if (run.State != expected)
             return;
         change(run);
+        PublishIfEnded(run);
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
+    }
+
+    // Staged in the save that ends a task's run, so the task hears of it even across a restart.
+    private void PublishIfEnded(AgentRun run)
+    {
+        if (run.Ended && run.TaskId is { } taskId)
+            EventWriter.StageForPublication(db, new AgentRunEnded(run.Id), new EventContext(run.ProjectId, taskId,
+                taskId, run.Id, run.Id, run.ConfigurationVersionId));
     }
 
     private ICodingAgent Agent(string name) => agents.SingleOrDefault(a => a.Name == name)

@@ -4,6 +4,7 @@ using Factory.Module.Execution.Contracts;
 using Factory.Module.Verification.Contracts;
 using Factory.Module.Workflow.Contracts;
 using Factory.Module.Workflow.Features;
+using Factory.Module.Workflow.Features.Tasks;
 using Factory.Module.Workflow.Persistence;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -19,5 +20,9 @@ public static class WorkflowModule
             .AddScoped<ProviderAuthorization>()
             .AddScoped<IAttemptLaunchGate, AttemptLaunchGate>()
             .AddScoped<IContinuationDispatcher, ContinuationDispatcher>()
-            .AddEventHandler<AttemptReported, WorkflowDbContext, AttemptReportedHandler>("workflow.attempt-reported");
+            .AddEventHandler<AttemptReported, WorkflowDbContext, AttemptReportedHandler>("workflow.attempt-reported")
+            .AddScoped<TaskAdvance>()
+            .AddScoped<IFactoryTasks, FactoryTasks>()
+            .AddEventHandler<AgentRunEnded, WorkflowDbContext, AgentRunEndedHandler>("workflow.task-run-ended")
+            .AddEventHandler<CandidateChecked, WorkflowDbContext, TaskCheckedHandler>("workflow.task-checked");
 }

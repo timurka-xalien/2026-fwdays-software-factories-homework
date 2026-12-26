@@ -47,6 +47,11 @@ public interface ICandidateVerifier
 {
     Task<VerificationReport> VerifyAsync(LocalRepository repository, VerificationRequest request,
         CancellationToken token = default);
+    // Runs the project's commands on a commit of any Git repository, in a fresh clone under the data directory.
+    Task<VerificationReport> VerifyCommitAsync(string repository, string dataDirectory, VerificationRequest request,
+        CancellationToken token = default);
+    // The project command that ended a failed check, read from intact evidence. Null when there is none.
+    Task<ProjectCommandResult?> ReadFailureAsync(VerificationReport report, CancellationToken token = default);
     Task<VerificationReport?> FindAsync(Guid attemptId, CancellationToken token = default);
     Task<bool> EvidenceIntactAsync(VerificationReport report, CancellationToken token = default);
 }

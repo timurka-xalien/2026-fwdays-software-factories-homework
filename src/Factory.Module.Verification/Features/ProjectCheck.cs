@@ -60,16 +60,9 @@ internal sealed class ProjectCheck(ILogger<ProjectCheck> logger) : ICommitCheck
 
     public void Remove(string directory)
     {
-        if (!Directory.Exists(directory))
-            return;
         try
         {
-            // Git objects are read-only on Windows. Skip links, which packages may point anywhere.
-            var files = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-            foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*", files))
-                if (file.IsReadOnly)
-                    file.IsReadOnly = false;
-            Directory.Delete(directory, recursive: true);
+            LocalDirectory.Delete(directory);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

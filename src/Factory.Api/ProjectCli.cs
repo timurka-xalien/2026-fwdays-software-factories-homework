@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Factory.Infrastructure.Persistence;
 using Factory.Module.Projects;
 using Factory.Module.Projects.Contracts;
@@ -8,7 +7,7 @@ using Factory.Module.Verification.Contracts;
 
 namespace Factory.Api;
 
-// The way to use project checks until the HTTP API exists. Neither command starts the web server or a worker.
+// Registers a project and checks one commit of it by hand. Neither command starts the web server or a worker.
 internal static class ProjectCli
 {
     private const string Usage = """
@@ -16,18 +15,7 @@ internal static class ProjectCli
         check <projectId> [branch or commit, default: the project's base]
         """;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        WriteIndented = true,
-        // A misspelled key must not silently drop a check.
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        RespectRequiredConstructorParameters = true,
-        Converters = { new JsonStringEnumConverter() }
-    };
-
-    private sealed record SettingsFile(string Name, string Repository, string Base, IReadOnlyList<string> Checks,
-        string? Setup = null, int CommandTimeoutMinutes = 30, int AttemptLimit = 3,
-        string Agent = "claude-code", string? Model = null, int AgentTimeLimitMinutes = 30);
+    private static readonly JsonSerializerOptions Json = ProjectSettingsFile.Json;
 
     // 0 passed or registered, 1 failed, 2 the request was wrong, 3 no verdict.
     public static async Task<int> RunAsync(string[] args)
@@ -64,13 +52,9 @@ internal static class ProjectCli
 
     private static async Task<int> AddAsync(IProjectRegistry projects, string file)
     {
-        var settings = JsonSerializer.Deserialize<SettingsFile>(await File.ReadAllTextAsync(file), Json)
+        var settings = JsonSerializer.Deserialize<ProjectSettingsFile>(await File.ReadAllTextAsync(file), Json)
             ?? throw new ArgumentException("The settings file is empty.");
-        var source = new ProjectSource(settings.Repository, settings.Base, settings.Setup, settings.Checks,
-            settings.CommandTimeoutMinutes);
-        var project = await projects.RegisterAsync(settings.Name, new ProjectSettings(settings.AttemptLimit,
-            Verification: VerificationProfile.ProjectCommandsV1, Source: source,
-            Agent: new AgentSettings(settings.Agent, settings.Model, settings.AgentTimeLimitMinutes)));
+        var project = await projects.RegisterAsync(settings.Name, settings.ToSettings());
         Console.WriteLine(JsonSerializer.Serialize(new { project.ProjectId, project.VersionId }, Json));
         return 0;
     }

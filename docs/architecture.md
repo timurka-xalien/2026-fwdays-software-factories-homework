@@ -484,7 +484,7 @@ The provisional `AllowSecondaryMockSubscription` flag defaults to false. With su
 
 ## Step 2 of the plan: a real agent
 
-One run is one agent given one written task. It is not yet part of a task's life: Step 3 connects runs to Workflow, checks and repair. Until then the [command line](../README.md#give-an-agent-a-task) starts them.
+One run is one agent given one written task. [Step 3](#step-3-of-the-plan-the-full-loop) makes runs the attempts of a task. The [command line](../README.md#give-an-agent-a-task) can still start a run on its own.
 
 | Stage | What happens | Where it can end |
 | --- | --- | --- |
@@ -506,3 +506,40 @@ What remains open:
 - A run stopped or timed out has no cost figure. Claude Code reports cost only in its final message.
 - Whether Claude Code still loads the user's own `CLAUDE.md` with only project settings is not documented and not yet tried.
 - Step 12 runs the agent as another user. The factory's Git calls in the agent's clone then need more care than switching hooks off, because repository configuration can name programs to run.
+
+## Step 3 of the plan: the full loop
+
+A task takes written text to a verified commit through the [HTTP API](../README.md#take-a-task-to-a-verified-commit). Workflow owns the task in [its own tables](../src/Factory.Module.Workflow/Persistence/FactoryTask.cs), apart from the rehearsal's, so the rehearsal can later be removed without touching it.
+
+```mermaid
+flowchart LR
+    ToDo -->|checks pass on the unchanged project| InProgress
+    InProgress -->|finished run| Checks
+    InProgress -->|unfinished, failed or timed out| InProgress
+    Checks -->|passed| Done
+    Checks -->|failed| InProgress
+```
+
+[`TaskAdvance`](../src/Factory.Module.Workflow/Features/Tasks/TaskAdvance.cs) does the slow work: the first check, the agent's launch and the check of a commit. [Two event handlers](../src/Factory.Module.Workflow/Features/Tasks/TaskEventHandlers.cs) record how a run and a check ended and decide what follows. Both ends go through the Outbox, so a result survives a restart.
+
+| Rule | Why |
+| --- | --- |
+| The project's checks run on the unchanged project first | A broken project or a wrong command would fail every attempt and cost money each time |
+| Every attempt builds on the commit that passed that check | The base branch may move while the task runs |
+| One clone for all attempts, with setup run once | An agent continues from the commits and edits left there |
+| After a failed check the work must go beyond the judged commit | The same commit is never judged again as new work |
+| After a run that did not finish, the commit need not move | Removing a leftover file can be all that was missing |
+| The next agent gets the task and what was wrong, in a new conversation | The command, its exit code and the end of its output are what it can act on |
+| The commit, settings version and check versions are fixed when the run ends | A later edit does not change how that commit is judged |
+| The attempt limit is read at each launch. A `Retry` answer grants one more | Current settings apply, and a person can extend once |
+| One task at a time | Tasks of one project do not yet share a branch, and subscriptions have limits. Step 14 runs several |
+
+A task asks when the checks fail on the unchanged project, the attempts are used up, a commit cannot be judged, or a run cannot start or was stopped from the command line. The questions offer `Retry` or `Stop`.
+
+What remains open:
+
+- A passing verdict covers only the project's commands, run on the tests in the agent's commit.
+- A finished commit is not merged, so the next task starts from the source's base without it.
+- An exhausted subscription looks like a failed run. It uses up the attempts and then asks.
+- Project settings cannot be changed over HTTP. A wrong command means registering the project again.
+

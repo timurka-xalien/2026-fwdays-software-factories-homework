@@ -9,6 +9,7 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
 
     internal DbSet<AuthorizationCheck> AuthorizationChecks => Set<AuthorizationCheck>();
     internal DbSet<WorkflowTask> Tasks => Set<WorkflowTask>();
+    internal DbSet<FactoryTask> FactoryTasks => Set<FactoryTask>();
 
     // All writers serialize on the same task before reading its current checkpoint.
     internal async Task<WorkflowTask?> LockAsync(Guid taskId, CancellationToken token)
@@ -18,6 +19,14 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
         await Database.ExecuteSqlAsync($"SELECT id FROM workflow.tasks WHERE id = {taskId} FOR UPDATE", token);
         return await Tasks.Include(t => t.Questions).ThenInclude(q => q.Decision)
             .Include(t => t.Continuations).AsSplitQuery().SingleOrDefaultAsync(t => t.Id == taskId, token);
+    }
+
+    internal async Task<FactoryTask?> LockFactoryTaskAsync(Guid taskId, CancellationToken token)
+    {
+        ChangeTracker.Clear();
+        await Database.ExecuteSqlAsync($"SELECT id FROM workflow.agent_tasks WHERE id = {taskId} FOR UPDATE", token);
+        return await FactoryTasks.Include(t => t.Attempts).Include(t => t.Questions).AsSplitQuery()
+            .SingleOrDefaultAsync(t => t.Id == taskId, token);
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -93,5 +102,62 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
         continuation.HasIndex(x => new { x.TaskId, x.Number }).IsUnique();
         continuation.HasIndex(x => x.AttemptId).IsUnique();
         task.HasMany(x => x.Continuations).WithOne().HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Restrict);
+
+        MapFactoryTasks(modelBuilder);
+    }
+
+    private static void MapFactoryTasks(ModelBuilder modelBuilder)
+    {
+        var task = modelBuilder.Entity<FactoryTask>();
+        task.ToTable("agent_tasks");
+        task.HasKey(x => x.Id);
+        task.Ignore(x => x.LatestAttempt).Ignore(x => x.OpenQuestion);
+        task.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        task.Property(x => x.ProjectId).HasColumnName("project_id");
+        task.Property(x => x.CreatedVersionId).HasColumnName("created_version_id");
+        task.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>();
+        task.Property(x => x.Text).HasColumnName("text");
+        task.Property(x => x.DataDirectory).HasColumnName("data_directory");
+        task.Property(x => x.CreatedAt).HasColumnName("created_at").HasDefaultValueSql("statement_timestamp()");
+        task.Property(x => x.Stage).HasColumnName("stage").HasConversion<string>();
+        task.Property(x => x.State).HasColumnName("state").HasConversion<string>();
+        task.Property(x => x.BaseSha).HasColumnName("base_sha");
+        task.Property(x => x.BaselineEvidence).HasColumnName("baseline_evidence");
+        task.Property(x => x.GrantedAttempts).HasColumnName("granted_attempts");
+
+        var attempt = modelBuilder.Entity<TaskAttempt>();
+        attempt.ToTable("agent_attempts");
+        attempt.HasKey(x => x.Id);
+        attempt.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        attempt.Property(x => x.TaskId).HasColumnName("task_id");
+        attempt.Property(x => x.Number).HasColumnName("number");
+        attempt.Property(x => x.SinceSha).HasColumnName("since_sha");
+        attempt.Property(x => x.CheckFailure).HasColumnName("check_failure");
+        attempt.Property(x => x.ConfigurationVersionId).HasColumnName("configuration_version_id");
+        attempt.Property(x => x.RunState).HasColumnName("run_state").HasConversion<string>();
+        attempt.Property(x => x.Problems).HasColumnName("problems");
+        attempt.Property(x => x.CommitSha).HasColumnName("commit_sha");
+        attempt.Property(x => x.CheckId).HasColumnName("check_id");
+        attempt.Property(x => x.VerificationVersionId).HasColumnName("verification_version_id");
+        attempt.Property(x => x.RequirementsVersion).HasColumnName("requirements_version");
+        attempt.Property(x => x.CheckerVersion).HasColumnName("checker_version");
+        attempt.Property(x => x.Verdict).HasColumnName("verdict").HasConversion<string>();
+        attempt.Property(x => x.VerdictReason).HasColumnName("verdict_reason");
+        attempt.HasIndex(x => new { x.TaskId, x.Number }).IsUnique();
+        task.HasMany(x => x.Attempts).WithOne().HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Restrict);
+
+        var question = modelBuilder.Entity<TaskQuestion>();
+        question.ToTable("agent_questions");
+        question.HasKey(x => x.Id);
+        question.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        question.Property(x => x.TaskId).HasColumnName("task_id");
+        question.Property(x => x.Sequence).HasColumnName("sequence");
+        question.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>();
+        question.Property(x => x.Prompt).HasColumnName("prompt");
+        question.Property(x => x.Answer).HasColumnName("answer").HasConversion<string>();
+        question.Property(x => x.AnswerVersionId).HasColumnName("answer_version_id");
+        question.Property(x => x.AnsweredAt).HasColumnName("answered_at");
+        question.HasIndex(x => new { x.TaskId, x.Sequence }).IsUnique();
+        task.HasMany(x => x.Questions).WithOne().HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Restrict);
     }
 }

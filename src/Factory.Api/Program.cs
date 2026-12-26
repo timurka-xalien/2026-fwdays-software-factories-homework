@@ -67,7 +67,10 @@ namespace Factory.Api
             {
                 builder.Services.AddHostedService<OutboxWorker>();
                 if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+                {
                     builder.Services.AddHostedService<AgentRunWorker>();
+                    builder.Services.AddHostedService<TaskWorker>();
+                }
                 var mock = builder.Configuration.GetValue<bool>("Factory:EnableMockExecution");
                 var recover = (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) &&
                     builder.Configuration.GetValue<bool>("Factory:EnableCliRehearsalRecovery");
@@ -92,6 +95,8 @@ namespace Factory.Api
 
             var app = builder.Build();
             app.MapHealthChecks("/health");
+            if (!string.IsNullOrWhiteSpace(connectionString))
+                TaskApi.Map(app, FactoryConfiguration.DataDirectory(builder.Configuration));
             return app;
         }
     }

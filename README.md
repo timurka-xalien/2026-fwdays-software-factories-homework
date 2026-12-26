@@ -2,7 +2,7 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-**Step 9o · Project verification.** [Two projects on one controller](#check-project-verification) evaluate the same commit. It passes the .NET check and fails the KBD-01 prefix check. An edit changes what the next capture will test. KBD-01 still uses fixed answers. The converter remains for the factory to implement.
+**Plan Step 3 · The full loop.** [Send a task over HTTP](#take-a-task-to-a-verified-commit) and the factory checks the unchanged project, has an agent do the work, judges the exact commit and sends a failure back to an agent. It has run with a stand-in agent only. The sections from [event delivery](#check-event-delivery) to [project verification](#check-project-verification) reproduce the earlier rehearsals.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
 - [Plan to finish](docs/plan.md) proposes the remaining steps for the whole factory, with the homework last, and lists the decisions they need.
@@ -511,7 +511,72 @@ The factory keeps projects, tasks and runs in PostgreSQL. [appsettings.json](src
 
 The controller prepares the database itself. Both the server and the commands create it if it is missing and apply any new migration before doing anything else. The login needs the right to create databases, or an empty database that it owns. [How](src/Factory.Api/FactoryDatabase.cs). `dotnet ef` commands do not migrate the configured database.
 
+## Take a task to a verified commit
+
+A task is written text for one project. The factory works through these stages. [How the loop works](docs/architecture.md#step-3-of-the-plan-the-full-loop).
+
+| Stage | What happens |
+| --- | --- |
+| ToDo | Waits its turn. The factory then runs the project's setup and checks on the unchanged project. If they fail, it asks you and starts no agent |
+| InProgress | An agent works in the task's own clone |
+| Checks | The project's commands run on the exact commit in a fresh clone |
+| Done | The commit passed. It is kept, not merged |
+
+An unfinished run or a failed check goes to the next attempt, in the same clone, with a description of what was wrong. After 3 attempts, the default, the task asks you. One task is worked on at a time.
+
+**Done means the project's own build and tests pass, not that the result does what you asked.** The tests that run are the ones in the agent's commit. Holdout tests and review by another model come with later steps of the [plan](docs/plan.md#steps).
+
+**This calls a paid model and lets it run any command with your user rights**, as [below](#give-an-agent-a-task). The API has no login and answers only this computer.
+
+Start the controller. It creates its database on first start. See [the database](#set-up-a-permanent-database).
+
+```powershell
+dotnet build Factory.slnx
+dotnet src/Factory.Api/bin/Debug/net10.0/Factory.Api.dll --urls http://127.0.0.1:5080
+```
+
+In another window, register a project and give it a task. The project needs a repository whose checks already pass, so a new project starts from a few build files that you commit yourself.
+
+```powershell
+$api = 'http://127.0.0.1:5080'
+# Send UTF-8 bytes. Windows PowerShell would otherwise damage any text that is not Latin.
+function Send-Factory($path, $body) {
+    Invoke-RestMethod -Method Post -Uri "$api/$path" -ContentType 'application/json' `
+        -Body ([Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json)))
+}
+$project = Send-Factory projects @{
+    name = 'shop'; repository = 'D:/work/shop'; base = 'main'
+    setup = 'npm ci'; checks = @('npm test')
+}
+$task = Send-Factory tasks @{
+    projectId = $project.projectId
+    text = [IO.File]::ReadAllText((Resolve-Path task.txt))
+}
+Invoke-RestMethod "$api/tasks/$($task.taskId)"
+```
+
+The settings are the [same keys](#check-a-projects-own-commands) as for `project add`. A misspelled key is refused.
+
+| Request | Use |
+| --- | --- |
+| `GET /tasks` | All tasks with their stage and state |
+| `GET /tasks/{taskId}` | Stage, open question, and each attempt's state, problems, commit, verdict, cost and evidence |
+| `POST /tasks/{taskId}/answers` with `{ "questionId": "…", "answer": "Retry" }` or `"Stop"` | Answer the open question |
+| `POST /tasks/{taskId}/cancel` with `{}` | Stop the task and its agent |
+
+Every POST must be `application/json`. When a task is Done, `commitSha` is on `branch` in `candidateRepository`. Read it with `git -C <candidateRepository> log -p <baseSha>..<commitSha>`.
+
+Restarting the controller loses nothing: tasks carry on, and a running agent keeps running. A restart during a clone or setup costs that attempt.
+
+Test the loop without a model or cost. The [stand-in](tests/Factory.ClaudeStandIn/ScriptedAgent.cs) plays the agent.
+
+```powershell
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~FactoryTaskTests"
+```
+
 ## Give an agent a task
+
+One run without checks or repair, from the command line.
 
 The factory clones the project for the task, runs its setup command and starts the agent. The agent works and commits in that clone. The factory follows it, stops it at the time limit, checks that nothing was left uncommitted and keeps the commit. [How a run works](docs/architecture.md#step-2-of-the-plan-a-real-agent).
 

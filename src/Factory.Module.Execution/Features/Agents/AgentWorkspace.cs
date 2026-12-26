@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Factory.Infrastructure.Local;
 using Factory.Module.Execution.Persistence;
 
@@ -6,12 +7,22 @@ namespace Factory.Module.Execution.Features.Agents;
 // The run's clone: made before the agent starts and inspected after it has ended.
 internal static class AgentWorkspace
 {
-    // A clone with no remote, on its own branch, after the project's setup command.
-    public static async Task<(string StartingSha, string[] Baseline)> PrepareAsync(AgentRun run, string? setup,
-        TimeSpan commandTimeout, CancellationToken token)
+    // A clone with no remote, on its own branch, after the project's setup command. A task's later runs reuse
+    // it as it was left, and what setup changed is remembered beside it.
+    public static async Task<(string StartingSha, string[] Baseline)> PrepareAsync(AgentRun run, string? since,
+        string? setup, TimeSpan commandTimeout, CancellationToken token)
     {
         var work = run.WorkDirectory;
         System.IO.Directory.CreateDirectory(run.Directory);
+        var prepared = run.TaskDirectory is { } task ? Path.Combine(task, "baseline.json") : null;
+        if (prepared != null)
+        {
+            if (File.Exists(prepared))
+                return (since ?? throw new InvalidOperationException("A later run needs the commit to build on."),
+                    JsonSerializer.Deserialize<string[]>(await File.ReadAllBytesAsync(prepared, token))!);
+            // Left by a run that failed before any agent saw it.
+            LocalDirectory.Delete(work);
+        }
         // On the same drive Git links the history instead of copying it.
         var clone = await ProjectCommand.ExecuteAsync(run.Directory, "git", commandTimeout, token,
             "clone", "--quiet", "--no-checkout", "--", run.Repository, work);
@@ -36,7 +47,10 @@ internal static class AgentWorkspace
                 throw new AgentPreparationException(result.ExitCode == null
                     ? "The setup command ran out of time." : $"The setup command exited with code {result.ExitCode}.");
         }
-        return (sha, await StatusAsync(work, token));
+        var baseline = await StatusAsync(work, token);
+        if (prepared != null)
+            await File.WriteAllBytesAsync(prepared, JsonSerializer.SerializeToUtf8Bytes(baseline), token);
+        return (since ?? sha, baseline);
     }
 
     // What the clone holds now. A commit that builds on the start is kept, finished or not.

@@ -149,7 +149,7 @@ public partial class CandidateReviewTests(ITestOutputHelper output) : PostgresSc
         Assert.Equal(2, await CountAsync("SELECT count(*) FROM verification.reports"));
         Assert.Equal(2, await CountAsync("""
             SELECT count(*) FROM infrastructure.event_log e JOIN infrastructure.inbox i USING (message_id)
-            WHERE e.event_type = 'CandidateChecked'
+            WHERE e.event_type = 'CandidateChecked' AND i.handler_id = 'workflow.candidate-checked'
             """));
         output.WriteLine($"{broken} rejected CS2001, {repaired} passed, {later} unverified");
     }

@@ -139,7 +139,8 @@ public partial class CandidateReviewTests
         Assert.Equal(2, await CountAsync("SELECT count(*) FROM verification.reports"));
         Assert.Equal(2, await CountAsync("""
             SELECT count(*) FROM infrastructure.event_log e JOIN infrastructure.inbox i USING (message_id)
-            WHERE e.event_type = 'CandidateChecked' AND e.payload->>'requirementsVersion' = 'kbd-01-public/v1'
+            WHERE e.event_type = 'CandidateChecked' AND i.handler_id = 'workflow.candidate-checked'
+              AND e.payload->>'requirementsVersion' = 'kbd-01-public/v1'
               AND e.payload->>'checkerVersion' = 'kbd-01-utf8/v1'
             """));
         output.WriteLine($"B {broken} failed PreservePrefix. C {corrected} passed all 26. D {later} unverified.");

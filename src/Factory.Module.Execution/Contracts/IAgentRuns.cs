@@ -1,3 +1,5 @@
+using Factory.Infrastructure.Messaging;
+
 namespace Factory.Module.Execution.Contracts;
 
 // One written task given to a coding agent in its own clone. The factory, not the agent, decides what came of it.
@@ -23,9 +25,17 @@ public interface IAgentRuns
 }
 
 // Setup runs in the clone before the agent starts and is bounded by CommandTimeout. TimeLimit bounds the agent.
+// Runs with the same TaskId share one clone: a later run continues where the earlier one stopped, without
+// cloning or setup. Its work must then build on Since and go beyond it.
 public sealed record AgentRunRequest(Guid RunId, Guid ProjectId, Guid ConfigurationVersionId, string Agent,
     string? Model, AgentBilling Billing, TimeSpan TimeLimit, string Repository, string Base, string? Setup,
-    TimeSpan CommandTimeout, string Task, string DataDirectory);
+    TimeSpan CommandTimeout, string Task, string DataDirectory, Guid? TaskId = null, string? Since = null);
+
+// A task's run has ended, whatever the outcome. The report holds the details.
+public sealed record AgentRunEnded(Guid RunId) : IIntegrationEvent
+{
+    public static EventContract Contract { get; } = new("Execution", "AgentRunEnded", 1);
+}
 
 public enum AgentBilling { Subscription, ApiKey }
 
