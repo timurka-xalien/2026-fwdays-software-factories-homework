@@ -66,7 +66,7 @@ dotnet build Factory.slnx
 dotnet test Factory.slnx --no-build
 ```
 
-Expect 52 passing cases offline with Git on PATH, including the [KBD-01 checker tests](#check-the-kbd-01-contract). Each visibility test checks that it selected the module's internal context. The 121 [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
+Expect 52 passing cases offline with Git on PATH, including the [KBD-01 checker tests](#check-the-kbd-01-contract). Each visibility test checks that it selected the module's internal context. The 133 [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
 
 To reproduce the control failure, change [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
 
@@ -83,9 +83,9 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1
 ```
 
-The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Projects adds `projects` and `configuration_versions`. Execution adds `attempts` and `cli_runs`. Workflow adds `tasks`, `questions`, `human_decisions`, `continuations` and `authorization_checks`. Verification adds `reports`. Infrastructure adds `inbox`, `outbox` and `event_log`.
+The [rehearsal](tests/Test-Migrations.ps1) starts a separate password-protected PostgreSQL instance on loopback with temporary data and a random port. It checks the table list after each update, then stops the instance and removes its files. Each context creates its own `migration_history`. Infrastructure owns `inbox`, `outbox`, `event_log`, `outbox_routes` and `outbox_deliveries`. The script lists the expected tables for each module.
 
-On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final eighteen tables. The API takes its connection from [appsettings.json](#set-up-a-permanent-database) or `ConnectionStrings__Factory` and [migrates on startup](#set-up-a-permanent-database).
+On the first update EF can log a failed lookup of the missing history table before creating it. Check the script exit code and final 24 tables. The API takes its connection from [appsettings.json](#set-up-a-permanent-database) or `ConnectionStrings__Factory` and [migrates on startup](#set-up-a-permanent-database).
 
 For future migrations use the owning project with `--startup-project src/Factory.Api`, `--context <Name>DbContext` and `--output-dir Persistence/Migrations`. Change the generated migration class to `internal` before rerunning the visibility checks.
 
@@ -100,23 +100,36 @@ pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 
 The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
 
-To reproduce the [Python run's missed receipt](docs/KBD-01-Python.md#why-the-task-needed-recovery) without a model, run the messaging tests and the HTTP regression after building. The latter recreates the older controller's acknowledgement and verifies that the task reaches `Done` with one run and one report.
+To reproduce the [Python run's missed receipt](docs/KBD-01-Python.md#why-the-task-needed-recovery) without a model, run the messaging tests, [upgrade tests](tests/Factory.WorkflowTests/DeliveryMigrationTests.cs) and HTTP regression after building. The HTTP test recreates the older controller's acknowledgement and verifies that the task reaches `Done` with one run and one report.
 
 ```powershell
-pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~DeliveryTests|FullyQualifiedName~A_check_acknowledged_by_the_old_controller"
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~DeliveryTests|FullyQualifiedName~DeliveryMigrationTests|FullyQualifiedName~A_check_acknowledged_by_the_old_controller"
 ```
 
 | Interruption or duplicate | Check after recovery |
 | --- | --- |
-| EventLog constraint fails at commit | The attempt remains incomplete and both event tables stay empty. A retry writes matching records. |
+| EventLog constraint fails at commit | The attempt remains incomplete. The event, message and both deliveries roll back together. |
 | Handler fails to save a follow-up | That handler loses its receipt, effect and event together. The other handler's receipt survives. |
-| Both handlers commit but Outbox acknowledgement fails | A fresh dispatcher sees two receipts and leaves one verification request and one history entry. |
+| The first handler commits but its acknowledgement fails | The second handler runs in the same poll. The next poll retries the first acknowledgement without repeating the effect. |
+| Both handlers commit but the final Outbox update fails | A fresh dispatcher completes the last acknowledgement and leaves one verification request and one history entry. |
 | An older controller acknowledges a message after only one handler commits | The remaining handler's delivery is still pending, so the current controller runs it. The original handler's effect and the event history stay unchanged. |
 | Two simultaneous deliveries, then a different message about the same attempt | Each handler runs once per message. The fixture's business constraint allows only one automatic request per attempt. |
-| Fifty events with an unknown version precede a supported event | The unsupported messages remain pending. The next page still runs. |
+| 49 unsupported deliveries push the second handler of a supported event onto the next page | Both supported handlers run. The unsupported deliveries remain pending. |
+| A handler is replaced between two publications | Each message goes to the handlers assigned when it was published. |
+| 10,000 deliveries have completed | PostgreSQL uses the pending index. An idle poll finishes even with the Outbox and Inbox tables locked. |
 | An update, deletion or truncation targets the EventLog | PostgreSQL rejects the statement. |
 
-With a connection string configured, the API [worker](src/Factory.Api/OutboxWorker.cs) polls immediately and waits two seconds between scans. With an empty one the health endpoint runs alone. Workflow subscribes to Execution's `AttemptReported` event. See [delivery behavior](docs/architecture.md#step-4-delivery-behavior) for the limits of these checks.
+With a connection string configured, the API [worker](src/Factory.Api/OutboxWorker.cs) polls immediately and waits two seconds between polls. To inspect the first page of pending deliveries in PostgreSQL, use the same filter and order as the worker.
+
+```sql
+SELECT occurred_at, message_id, handler_id
+FROM infrastructure.outbox_deliveries
+WHERE delivered_at IS NULL
+ORDER BY occurred_at, message_id, handler_id
+LIMIT 50;
+```
+
+An older controller can set `outbox.dispatched_at` while a handler is still missing. If a pending delivery already has an Inbox receipt for the same message and handler, only the acknowledgement remains. See [delivery behavior](docs/architecture.md#step-4-delivery-behavior) for upgrade and routing rules.
 
 ## Check project history
 

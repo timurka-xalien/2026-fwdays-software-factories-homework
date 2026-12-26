@@ -43,6 +43,8 @@ The build was clean, the host returned HTTP 200 and all nine tests passed. In a 
 
 Implemented [explicit publication](architecture.md#agreed-explicit-publication), append-only history, a polling worker and [transactional delivery](architecture.md#step-4-delivery-behavior). The build was clean and the API returned HTTP 200 without a database. The [full rehearsal](../README.md#check-event-delivery) passed all 17 tests on a disposable PostgreSQL 14 instance. The ordinary offline run passed 11 and skipped six. The global EF tool still warns about its older patch version.
 
+**Delivery update · 26 December 2026.** The worker now polls indexed pending deliveries. A failed acknowledgement leaves the other handlers free to run. When adding a handler, register it in code and add its route in a migration. See the [verification checkpoint](memory.md#missing-handler-receipts--26-december-2026).
+
 The fixture forced rollback at publication, a failed handler transaction and a failed acknowledgement after handler commits. A fresh dispatcher retried without repeating the committed work. A PostgreSQL lock held two competing claims until both were waiting. A second message ID for the same attempt exercised a separate business constraint. Unknown versions remained pending while a supported event on the next page ran. The database rejected history edits, deletes and truncation.
 
 No production publisher or subscriber is wired yet. Verify the staging call in each real publishing feature. Repeat the [recovery tests](architecture.md#proposed-recovery-tests) with Workflow, a mock agent and an actual process restart when available.

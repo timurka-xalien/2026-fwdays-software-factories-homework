@@ -197,12 +197,37 @@ public class DeliveryTests : PostgresFixture
     }
 
     [PostgresFact]
+    public async Task A_failed_acknowledgement_does_not_block_the_next_handler_in_the_same_poll()
+    {
+        await PublishAsync();
+        await ExecuteAsync("""
+            ALTER TABLE infrastructure.outbox_deliveries ADD CONSTRAINT lose_first_ack
+            CHECK (handler_id <> 'observer' OR delivered_at IS NULL)
+            """);
+
+        await DispatchAsync();
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM infrastructure.inbox"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM fixture.requests"));
+        Assert.Equal(1, await CountAsync("""
+            SELECT count(*) FROM infrastructure.outbox_deliveries
+            WHERE handler_id = 'workflow.verify' AND delivered_at IS NOT NULL
+            """));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.outbox WHERE dispatched_at IS NULL"));
+
+        await ExecuteAsync("ALTER TABLE infrastructure.outbox_deliveries DROP CONSTRAINT lose_first_ack");
+        await DispatchAsync();
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM fixture.deliveries"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM fixture.requests"));
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM infrastructure.outbox_deliveries WHERE delivered_at IS NULL"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.outbox WHERE dispatched_at IS NOT NULL"));
+    }
+
+    [PostgresFact]
     public async Task Lost_acknowledgement_replays_neither_handler_and_preserves_history()
     {
         var id = await PublishAsync();
         await ExecuteAsync("ALTER TABLE infrastructure.outbox ADD CONSTRAINT lose_ack CHECK (dispatched_at IS NULL)");
-        var error = await Assert.ThrowsAsync<PostgresException>(() => DispatchAsync());
-        Assert.Equal("lose_ack", error.ConstraintName);
+        await DispatchAsync();
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.outbox_deliveries WHERE delivered_at IS NULL"));
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.outbox WHERE dispatched_at IS NULL"));
         Assert.Equal(2, await CountAsync("SELECT count(*) FROM infrastructure.inbox"));

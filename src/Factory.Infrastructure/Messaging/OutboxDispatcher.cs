@@ -61,19 +61,20 @@ internal sealed class OutboxDispatcher(
             return;
         }
 
+        var operation = "Delivery";
         try
         {
-            await using var scope = scopes.CreateAsyncScope();
-            await handler.DeliverAsync(scope.ServiceProvider, envelope, message.Payload, token);
+            await using (var scope = scopes.CreateAsyncScope())
+                await handler.DeliverAsync(scope.ServiceProvider, envelope, message.Payload, token);
+
+            operation = "Acknowledgement";
+            await AcknowledgeAsync(message.MessageId, handlerId, token);
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {
-            logger.LogError("Handler {HandlerId} failed for message {MessageId} ({ErrorType}). Will retry.",
-                handlerId, message.MessageId, error.GetType().Name);
-            return;
+            logger.LogError("{Operation} failed for handler {HandlerId}, message {MessageId} ({ErrorType}). Will retry.",
+                operation, handlerId, message.MessageId, error.GetType().Name);
         }
-
-        await AcknowledgeAsync(message.MessageId, handlerId, token);
     }
 
     private async Task AcknowledgeAsync(Guid messageId, string handlerId, CancellationToken token)

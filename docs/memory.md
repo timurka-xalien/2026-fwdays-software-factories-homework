@@ -474,9 +474,15 @@ Neither live run exercised repair, exhausted subscription, inconclusive verifica
 
 ## Missing handler receipts · 26 December 2026
 
-The first fix compared receipts against retained messages on every poll. It was replaced the same day by [per-handler delivery rows](architecture.md#step-4-delivery-behavior): migrations list the handlers of each event, and a trigger adds one pending row for each. A new handler now needs a migration and receives later messages only.
+The first fix compared receipts against retained messages on every poll. The [per-handler upgrade](architecture.md#step-4-delivery-behavior) does that comparison once. A trigger now adds one pending row for each handler when an event is published. A new handler needs a route in a migration and receives later messages only unless explicitly backfilled.
 
-The owner committed it as partial and unverified. On 26 December 2026 a clean clone of that commit passed 176 of 177 tests on Windows with disposable PostgreSQL, the delivery and upgrade tests included. A C# project check left its temporary copy behind once. Its group of 12 passed on rerun.
+The owner committed the first implementation as `eb8de79`. A clean clone of that commit passed 176 of 177 tests on Windows with disposable PostgreSQL, the delivery and upgrade tests included. A C# project check left its temporary copy behind once. Its group of 12 passed on rerun.
+
+After Step 4 landed in `bf17abe`, the dispatcher was changed to isolate a failed acknowledgement so the next handler can still run in the same poll. The stored Inbox receipt prevents a repeat of the first handler's changes on retry. The migration is unchanged.
+
+The [regressions](../README.md#check-event-delivery) confirmed that PostgreSQL chose the pending index for the page query with 10,000 completed deliveries. An idle poll finished with both Inbox and Outbox locked. The old-controller scenario reached `Done` with one agent run and one verification report. The upgrade recovered the missing handler while preserving committed receipts.
+
+Verified on Windows after Step 4. The Release build had zero warnings and errors. Offline, 52 passed and 133 database cases were skipped. With disposable PostgreSQL, all 61 selected tests passed across messaging (13), architecture (10) and workflow (38, including all 16 factory task cases). These runs overlap. The full database suite and live model were not rerun for this fix.
 
 ## Plan Step 4 · setup agent · 26 December 2026
 

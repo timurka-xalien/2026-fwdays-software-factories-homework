@@ -93,7 +93,7 @@ Each step ends with something you can use. **Go-ahead** means the step calls a p
 | --- | --- | --- |
 | 1 · Any project · **done** 25 December 2026 | Register a repository with its setup and check commands, and run them on a chosen commit | The same code judges a C#, a TypeScript and a Python sample. A broken test fails in each. [How to reproduce](../README.md#check-a-projects-own-commands) |
 | 2 · Real agent · go-ahead · **done**, real model proven on Windows | Run Claude Code on a written task, follow its output, stop it on request or at a time limit, and record its cost | A one-file change arrives as a commit. Stop ends a running agent |
-| 3 · Full loop · **done** 26 December 2026 | Take a task from text to a verified commit through the HTTP API. The stand-in also exercised automatic repair | Claude built KBD-01 in [C#](KBD-01-CSharp.md) and [Python](KBD-01-Python.md) in one attempt each. The [missed delivery](KBD-01-Python.md#why-the-task-needed-recovery) found in Python is now covered by an [automatic recovery test](../README.md#check-event-delivery) |
+| 3 · Full loop · **done** 26 December 2026 | Take a task from text to a verified commit through the HTTP API. The stand-in also exercised automatic repair | Claude built KBD-01 in [C#](KBD-01-CSharp.md) and [Python](KBD-01-Python.md) in one attempt each. [Per-handler delivery](architecture.md#step-4-delivery-behavior) fixes the missed Python event. [Regression tests](../README.md#check-event-delivery) cover upgrades, retries and recovery without another agent run |
 
 Step 3 is the first milestone. From there on, every change to the factory can be tried on real work.
 

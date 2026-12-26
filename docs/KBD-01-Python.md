@@ -37,11 +37,11 @@ The HTTP task reached **Done** with one Claude Code 2.1.327 attempt and one manu
 
 The candidate passed its checks, but the task stayed at `Checks`. The outbox showed `CandidateChecked` as dispatched. The inbox had a receipt for `workflow.candidate-checked` and none for `workflow.task-checked`. Two controllers were connected to the database. The older one lacked the task API.
 
-The likely cause is a version mismatch. The [dispatcher](../src/Factory.Infrastructure/Messaging/OutboxDispatcher.cs) marks an event dispatched once the handlers registered in that process succeed. An older process can finish delivery without knowing about the newer handler. The receipts do not identify which process dispatched the event.
+The likely cause is a version mismatch. At the time, the dispatcher marked an event dispatched once the handlers registered in that process succeeded. An older process could finish delivery without knowing about the newer handler. The receipts do not identify which process dispatched the event.
 
 After confirming the task, commit, evidence checksum and missing receipt, we reset only the dispatch timestamp of message `01a2b1d7-9ae4-7cf8-9dae-606691459ef1`. The current controller delivered the original event, validated the report and advanced the task to `Done`. Each handler had exactly one receipt. No one edited the verdict or reran Claude.
 
-**Follow-up fix.** The [dispatcher](architecture.md#step-4-delivery-behavior) now finds acknowledged events with missing handler receipts. The [HTTP regression](../README.md#check-event-delivery) recreates the two writes of the older controller and reaches `Done` automatically with one agent run and one verification report. The live run above predates the fix.
+**Follow-up fix.** The [upgrade](architecture.md#step-4-delivery-behavior) checks historical receipts once. Each new `CandidateChecked` event gets two delivery rows at publication. A receipt for `workflow.candidate-checked` leaves `workflow.task-checked` pending. The [HTTP regression](../README.md#check-event-delivery) recreates the two writes of the older controller and reaches `Done` automatically with one agent run and one verification report. The live run above predates the fix.
 
 ### Independent comparison
 

@@ -28,12 +28,12 @@ Run from this folder so that `global.json` selects the .NET 10 SDK. After an edi
 
 ```powershell
 dotnet build Factory.slnx
-dotnet test Factory.slnx --no-build        # without a database: 52 pass, 132 are skipped
+dotnet test Factory.slnx --no-build        # 52 pass and 133 are skipped without a database
 
 # One class or test
 dotnet test tests/Factory.WorkflowTests --no-build --filter "FullyQualifiedName~Kbd01CheckTests"
 
-# All 184 tests against a throwaway PostgreSQL that the script creates and removes
+# All 185 tests against a throwaway PostgreSQL that the script creates and removes
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~Automatic_repair_"
 
@@ -48,7 +48,7 @@ The project check tests also need Node.js 23.6 or later with npm, and Python as 
 
 The database script needs Git, `dotnet-ef` 10, the PostgreSQL command-line tools and PowerShell 7.4+ on PATH. If `pwsh` is missing, `dotnet tool install --global PowerShell` provides it.
 
-The database suite is slow because `CliRehearsalTests` holds 50 of its 132 tests and runs them one after another. To finish sooner, start two or three runs with different filters at the same time. Each run creates its own PostgreSQL.
+The database suite is slow because `CliRehearsalTests` holds 50 of its 133 tests and runs them one after another. To finish sooner, start two or three runs with different filters at the same time. Each run creates its own PostgreSQL.
 
 Changes to `ProjectCommand`, `WindowsAgent`, `WindowsJob`, `LinuxAgent`, `LinuxSession`, `LinuxSpawn` or `Features/Agents/Processes` also need the Docker run described in `README.md`. Do not run the Windows and Docker suites at the same time. Together they exhausted memory once.
 
