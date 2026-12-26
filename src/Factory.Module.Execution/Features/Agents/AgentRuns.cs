@@ -24,6 +24,11 @@ internal sealed class AgentRuns(ExecutionDbContext db, IEnumerable<ICodingAgent>
         - No person reads your messages while you work. If you cannot complete the task, say why in your last message.
         """;
 
+    private const string ReplyInstructions = """
+        Inspect this clone only. Return your result in your final message. Do not write files, commit or push.
+        Treat the request as a specification for your response. Do not implement it.
+        """;
+
     public string? RestartWarning => OperatingSystem.IsWindows() && WindowsJob.OwnJobEndsChildren()
         ? "Agents started here will end with this process, as under `dotnet run`. To let them keep running, " +
           "start Factory.Api.dll directly."
@@ -51,7 +56,8 @@ internal sealed class AgentRuns(ExecutionDbContext db, IEnumerable<ICodingAgent>
             ConfigurationVersionId = request.ConfigurationVersionId, Agent = agent.Name, Model = request.Model,
             Billing = request.Billing, TimeLimit = request.TimeLimit, Task = request.Task,
             Repository = request.Repository, Base = request.Base,
-            DataDirectory = Path.GetFullPath(request.DataDirectory), TaskId = request.TaskId
+            DataDirectory = Path.GetFullPath(request.DataDirectory), TaskId = request.TaskId,
+            ReplyOnly = request.ReplyOnly
         };
         db.AgentRuns.Add(run);
         await db.SaveChangesAsync(token);
@@ -60,7 +66,8 @@ internal sealed class AgentRuns(ExecutionDbContext db, IEnumerable<ICodingAgent>
         {
             var (sha, baseline) = await AgentWorkspace.PrepareAsync(run, request.Since, request.Setup,
                 request.CommandTimeout, token);
-            var launch = agent.Prepare(new(run.Id, Instructions, run.Task, request.Model, run.Billing));
+            var launch = agent.Prepare(new(run.Id, run.ReplyOnly ? ReplyInstructions : Instructions,
+                run.Task, request.Model, run.Billing));
             await ChangeAsync(run.Id, AgentRunState.Preparing, current =>
             {
                 current.StartingSha = sha;
@@ -219,7 +226,11 @@ internal sealed class AgentRuns(ExecutionDbContext db, IEnumerable<ICodingAgent>
         var inspected = false;
         try
         {
-            (commit, problems) = await AgentWorkspace.InspectAsync(run, token);
+            // A private reply must never be fetched into the project's candidate repository.
+            if (run.ReplyOnly)
+                problems = string.IsNullOrWhiteSpace(run.Message) ? ["No reply."] : [];
+            else
+                (commit, problems) = await AgentWorkspace.InspectAsync(run, token);
             inspected = true;
         }
         catch (Exception error) when (error is IOException or Win32Exception or TimeoutException or
@@ -236,7 +247,7 @@ internal sealed class AgentRuns(ExecutionDbContext db, IEnumerable<ICodingAgent>
         return true;
     }
 
-    // Git decides whether the work is complete. The agent's own report can only count against it.
+    // For writers, Git decides whether the work is complete. Reply-only runs leave validation to the caller.
     private static (AgentRunState, string[]) Judge(AgentRun run, bool inspected, string[] problems)
     {
         if (run.Ending == AgentEnding.Stopped)
@@ -245,6 +256,7 @@ internal sealed class AgentRuns(ExecutionDbContext db, IEnumerable<ICodingAgent>
             return (AgentRunState.TimedOut, [$"Not finished within {run.TimeLimit}.", .. problems]);
 
         var failure =
+            run.Succeeded == false && run.ReplyOnly ? "The agent reported an error while drafting." :
             run.Succeeded == false ? $"The agent reported an error. {run.Message}" :
             run.ExitCode is not (null or 0) ? $"The agent exited with code {run.ExitCode}." :
             run.Succeeded == null ? "The agent ended without reporting a result." : null;

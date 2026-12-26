@@ -3,7 +3,8 @@
 #Requires -Version 7.4
 param(
     [Alias('IncludeMessaging')][switch] $IncludeTests,
-    [string] $TestFilter
+    [string] $TestFilter,
+    [scriptblock] $Scenario
 )
 
 $ErrorActionPreference = 'Stop'
@@ -71,6 +72,9 @@ ORDER BY 1;
         }
     }
     $tables
+    if ($Scenario) {
+        & $Scenario $connection $cluster
+    }
     if ($IncludeTests -or $TestFilter) {
         $previousPort = $env:FACTORY_TEST_PORT
         try {

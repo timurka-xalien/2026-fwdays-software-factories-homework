@@ -12,12 +12,24 @@ internal sealed class FactoryTasks(WorkflowDbContext db, IProjectRegistry projec
     ICandidateVerifier verifier, TaskAdvance advance) : IFactoryTasks
 {
     public async Task<Guid> CreateAsync(Guid projectId, TaskKind kind, string text, string dataDirectory,
-        CancellationToken token)
+        CancellationToken token, Guid? holdoutTaskId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         if (!Enum.IsDefined(kind))
             throw new ArgumentException("Unknown task kind.", nameof(kind));
-        if (kind == TaskKind.Code)
+        string? version = null;
+        if (holdoutTaskId is Guid draftId)
+        {
+            var draft = await db.FactoryTasks.AsNoTracking().SingleOrDefaultAsync(t => t.Id == draftId, token);
+            if (kind != TaskKind.Code || draft is not { Kind: TaskKind.Holdout, Stage: TaskStage.Done,
+                    Draft: not null } || draft.ProjectId != projectId || text != "" && text != draft.Text)
+                throw new ArgumentException("Use an approved holdout for this project and the same request.");
+            text = draft.Text;
+            version = draft.Draft;
+            if (await HoldoutSuite.LoadAsync(dataDirectory, version, token) == null)
+                throw new ArgumentException("The approved holdout is missing or changed.");
+        }
+        if (kind != TaskKind.Setup)
             ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var current = await projects.GetCurrentAsync(projectId, token)
             ?? throw new KeyNotFoundException($"No active project with ID {projectId}.");
@@ -30,7 +42,7 @@ internal sealed class FactoryTasks(WorkflowDbContext db, IProjectRegistry projec
         var task = new FactoryTask
         {
             ProjectId = projectId, CreatedVersionId = current.VersionId, Kind = kind, Text = text,
-            DataDirectory = Path.GetFullPath(dataDirectory)
+            DataDirectory = Path.GetFullPath(dataDirectory), HoldoutTaskId = holdoutTaskId, HoldoutVersion = version
         };
         db.FactoryTasks.Add(task);
         await db.SaveChangesAsync(token);
@@ -61,9 +73,11 @@ internal sealed class FactoryTasks(WorkflowDbContext db, IProjectRegistry projec
         var question = task.OpenQuestion;
         return new(task.Id, task.ProjectId, task.Kind, task.Text, task.Stage, task.State, task.CreatedAt,
             task.BaseSha, task.BaselineEvidence,
-            task.Stage == TaskStage.Done ? task.LatestAttempt!.CommitSha : null, run?.CandidateRepository,
+            task.Stage == TaskStage.Done ? task.LatestAttempt!.CommitSha : null,
+            task.Kind == TaskKind.Holdout ? null : run?.CandidateRepository,
             $"factory/{task.Id:N}",
-            question == null ? null : new(question.Id, question.Kind, question.Prompt), attempts);
+            question == null ? null : new(question.Id, question.Kind, question.Prompt), attempts,
+            task.HoldoutTaskId, task.Kind == TaskKind.Holdout ? task.Draft : task.HoldoutVersion);
     }
 
     public async Task<IReadOnlyList<TaskSummary>> ListAsync(CancellationToken token)
@@ -110,7 +124,13 @@ internal sealed class FactoryTasks(WorkflowDbContext db, IProjectRegistry projec
             task.State = TaskState.Cancelled;
         else if (answer is TaskAnswer.Approve or TaskAnswer.DropFailing)
         {
-            question.AnswerVersionId = await SaveSetupAsync(task, current!, token);
+            if (task.Kind == TaskKind.Holdout)
+            {
+                if (await HoldoutSuite.LoadAsync(task.DataDirectory, task.Draft!, token) == null)
+                    throw new ArgumentException("The proposed holdout is missing or changed. Reject to redraft.");
+            }
+            else
+                question.AnswerVersionId = await SaveSetupAsync(task, current!, token);
             task.State = TaskState.Active;
             task.Stage = TaskStage.Done;
         }
@@ -150,7 +170,10 @@ internal sealed class FactoryTasks(WorkflowDbContext db, IProjectRegistry projec
             // A person asked for this attempt, so it does not use up the limit.
             task.Draft = null;
             task.GrantedAttempts++;
-            task.NextAttempt(latest!.CommitSha!, SetupMessages.SentBack(comment, question.Prompt));
+            if (task.Kind == TaskKind.Holdout)
+                task.NextAttempt(task.BaseSha!, $"The owner rejected the draft. Draft again. Owner feedback: {comment}");
+            else
+                task.NextAttempt(latest!.CommitSha!, SetupMessages.SentBack(comment, question.Prompt));
         }
         else if (kind == TaskQuestionKind.AttemptLimit)
             task.GrantedAttempts++;

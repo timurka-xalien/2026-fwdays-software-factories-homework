@@ -59,6 +59,7 @@ internal sealed class ExecutionDbContext(DbContextOptions<ExecutionDbContext> op
         agent.Property(x => x.Base).HasColumnName("base");
         agent.Property(x => x.DataDirectory).HasColumnName("data_directory");
         agent.Property(x => x.TaskId).HasColumnName("task_id");
+        agent.Property(x => x.ReplyOnly).HasColumnName("reply_only");
         agent.Property(x => x.State).HasColumnName("state").HasConversion<string>();
         agent.Property(x => x.Model).HasColumnName("model");
         agent.Property(x => x.StartingSha).HasColumnName("starting_sha");

@@ -523,7 +523,7 @@ Each check clones the repository into `Factory__DataDirectory` (by default `fact
 Limits of this step:
 
 - The commands run **with your user rights**. Register only repositories whose code you trust.
-- The tests come from the commit being judged. A commit that deletes a failing test passes. This is by design: [holdout tests](docs/plan.md#steps) cover it later.
+- The standalone command runs the tests in the commit. Use a [task with holdouts](#judge-a-task-with-private-tests) to add checks the author cannot edit in that commit.
 - A check run by hand is recorded in its evidence file only, not in the database.
 - Changing a project's commands has no command-line route yet. The [registry](src/Factory.Module.Projects/Contracts/IProjectRegistry.cs) supports it.
 
@@ -541,14 +541,14 @@ A task is written text for one project. The factory works through these stages. 
 | --- | --- |
 | ToDo | Waits its turn. The factory then runs the project's setup and checks on the unchanged project. If they fail, it asks you and starts no agent |
 | InProgress | An agent works in the task's own clone |
-| Checks | The project's commands run on the exact commit in a fresh clone |
+| Checks | The project's commands run on the exact commit in a fresh clone, followed by any approved holdouts attached to this task |
 | Done | The commit passed. It is kept, not merged |
 
 [Step 7.5](docs/plan.md#task-merges-and-delivery) will add automatic local merges so dependent tasks inherit accepted work. Step 13 will deliver one external PR per top-level request, with your approval of the exact final commit before merge.
 
 An unfinished run or a failed check goes to the next attempt, in the same clone, with a description of what was wrong. After 3 attempts, the default, the task asks you. One task is worked on at a time.
 
-**Done means the project's own build and tests pass, not that the result does what you asked.** The tests that run are the ones in the agent's commit. Holdout tests and review by another model come with later steps of the [plan](docs/plan.md#steps).
+**Done covers only the checks selected for this task.** By default these are the project's own commands. Attach [private tests](#judge-a-task-with-private-tests) to cover cases outside the commit. Review by another model comes in Step 7.
 
 **This calls a paid model and lets it run any command with your user rights**, as [below](#give-an-agent-a-task). The API has no login and answers only this computer.
 
@@ -623,6 +623,50 @@ If every command passes, the question is `Approval`. If the project fails one, i
 Read the output under each passing check before approving. A command that runs no tests also passes. If no command can be a check, the question offers `Retry` with a comment, or `Stop`.
 
 The same stand-in tests cover this: the filter above includes them.
+
+## Judge a task with private tests
+
+Use the [local API and Send-Factory helper](#take-a-task-to-a-verified-commit) with a registered project. A separate agent drafts tests from the same public request that the coding agent will receive. Both agents can incur charges. Use only trusted projects on this machine.
+
+```powershell
+$draft = Send-Factory tasks @{
+    projectId = $project.projectId
+    kind = 'Holdout'
+    text = [IO.File]::ReadAllText((Resolve-Path task.txt))
+}
+$details = Invoke-RestMethod "$api/tasks/$($draft.taskId)"  # repeat until HumanReview
+$details.question.prompt
+```
+
+Open the local JSON file named in the question. Review every command and script, including what it can access and whether it really checks the quoted requirement. **Approved scripts run with your user rights.** Nothing in this draft runs before approval. Answer `Reject` with a `comment` to ask the drafter for a replacement, or `Stop` to discard it.
+
+```powershell
+Send-Factory "tasks/$($draft.taskId)/answers" @{ questionId = $details.question.questionId; answer = 'Approve' }
+$task = Send-Factory tasks @{ projectId = $project.projectId; holdoutTaskId = $draft.taskId }
+Invoke-RestMethod "$api/tasks/$($task.taskId)"
+```
+
+The coding task inherits the exact public request. A holdout failure sends the author the failed requirement and commit SHA. The private command, script, inputs and output stay out of repair messages and verification evidence. A missing or changed file blocks verification. Restore the original bytes and answer `Retry` to recheck the same commit without another coding run.
+
+The [implementation](docs/architecture.md#step-5-of-the-plan-holdout-tests) separates the two agents' work. A local agent with your account can still read other files or reach the local API. OS isolation is planned for Step 12.
+
+Run the stand-in proof after building the solution. A hardcoded implementation passes the visible examples, fails a private case and gets repaired.
+
+```powershell
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~Holdout"
+```
+
+### Replay KBD-01
+
+On Windows with a Debug build, Python 3.11+, Git, PowerShell 7.4+ and the [disposable PostgreSQL prerequisites](#check-migration-ownership), run from the repository root.
+
+```powershell
+pwsh -NoProfile -File ./scripts/Invoke-Kbd01.ps1
+```
+
+The default replays the [saved Python answer](docs/KBD-01-Python.md) from `../KBD-01-Python/candidate`. Use `-Candidate` for another checkout containing that commit. The stand-in returns a synthetic test with a freshly generated input, the harness approves that fixture and the stand-in commits the saved files on an empty package. The disposable database and clones are removed. The printed JSON report path retains the verdict, commit, attempts, elapsed seconds and cost. Replay costs zero.
+
+For a **paid live run** with the owner's go-ahead, start the controller as above and add `-Live` to the command. That mode needs no recording. It asks for approval of the fresh draft before starting the coding agent. It keeps the source and candidates and excludes approval time from the report. Use `-Port` if the controller is not on 5080.
 
 ## Give an agent a task
 

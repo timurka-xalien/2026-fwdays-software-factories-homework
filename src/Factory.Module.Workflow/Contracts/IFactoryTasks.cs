@@ -4,10 +4,10 @@ namespace Factory.Module.Workflow.Contracts;
 // the work, the factory judges the exact commit, and a failure goes back to an agent until a limit is reached.
 public interface IFactoryTasks
 {
-    // A coding task needs a repository and check commands, and a text. A setup task needs a repository, drafts the
-    // commands and takes its text as optional notes. The data directory holds clones, logs and evidence.
+    // Code can inherit the public request of an approved Holdout task. Setup accepts optional notes.
+    // The data directory holds clones, private drafts, logs and evidence.
     Task<Guid> CreateAsync(Guid projectId, TaskKind kind, string text, string dataDirectory,
-        CancellationToken token = default);
+        CancellationToken token = default, Guid? holdoutTaskId = null);
 
     Task<TaskDetails?> GetAsync(Guid taskId, CancellationToken token = default);
 
@@ -25,8 +25,8 @@ public interface IFactoryTasks
     Task AdvanceAsync(CancellationToken token = default);
 }
 
-// Setup drafts a project's commands. Its result is a new version of the settings, not a change to the project.
-public enum TaskKind { Code, Setup }
+// Setup drafts project commands. Holdout drafts private checks for one public request.
+public enum TaskKind { Code, Setup, Holdout }
 
 // The columns of the board. The AI and human reviews come with later steps of the plan.
 public enum TaskStage { ToDo, InProgress, Checks, AiReview, HumanReview, Done }
@@ -46,11 +46,11 @@ public enum TaskQuestionKind { Baseline, AttemptLimit, Check, Run, Project, Appr
 public sealed record TaskSummary(Guid TaskId, Guid ProjectId, TaskKind Kind, string Title, TaskStage Stage,
     TaskState State, DateTimeOffset CreatedAt);
 
-// CommitSha is the verified commit, set only when the task is done. It is in CandidateRepository on Branch.
+// Holdout has no candidate. On a completed Code task CommitSha is the verified commit.
 public sealed record TaskDetails(Guid TaskId, Guid ProjectId, TaskKind Kind, string Text, TaskStage Stage,
     TaskState State, DateTimeOffset CreatedAt, string? BaseSha, string? BaselineEvidence, string? CommitSha,
     string? CandidateRepository, string Branch, TaskQuestionDetails? Question,
-    IReadOnlyList<TaskAttemptDetails> Attempts);
+    IReadOnlyList<TaskAttemptDetails> Attempts, Guid? HoldoutTaskId = null, string? HoldoutVersion = null);
 
 public sealed record TaskQuestionDetails(Guid QuestionId, TaskQuestionKind Kind, string Prompt);
 

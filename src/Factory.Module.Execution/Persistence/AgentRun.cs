@@ -16,6 +16,7 @@ internal sealed class AgentRun
     public required string Base { get; init; }
     public required string DataDirectory { get; init; }
     public Guid? TaskId { get; init; }
+    public bool ReplyOnly { get; init; }
     public AgentRunState State { get; set; } = AgentRunState.Preparing;
     public string? Model { get; set; }
     public string? StartingSha { get; set; }

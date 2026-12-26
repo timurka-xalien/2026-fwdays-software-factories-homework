@@ -370,6 +370,14 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("granted_attempts");
 
+                    b.Property<Guid?>("HoldoutTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("holdout_task_id");
+
+                    b.Property<string>("HoldoutVersion")
+                        .HasColumnType("text")
+                        .HasColumnName("holdout_version");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasColumnType("text")

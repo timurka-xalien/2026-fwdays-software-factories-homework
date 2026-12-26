@@ -104,7 +104,7 @@ Until Step 4, we write each project's setup and check commands by hand.
 | Step | Afterwards the factory can | Proof |
 | --- | --- | --- |
 | 4 · Setup agent · go-ahead · **done** 26 December 2026 | Prepare a new project once. An agent drafts the setup script and check commands, you approve them, and every task reuses them. See [project setup](#project-setup) | A repository it has not seen passes its own checks after setup. The next task starts without a setup agent |
-| 5 · Holdout tests | Judge a commit with tests the agent never sees. A failure tells the agent which requirement broke, not the test | Code that special-cases the visible examples passes them and fails the holdout |
+| 5 · Holdout tests · **implemented and proven offline** 26 December 2026 | [Attach approved private tests](../README.md#judge-a-task-with-private-tests) to a task. A failure tells the author which public requirement broke | The stand-in hardcoded the visible examples, failed the holdout and repaired the commit. The [Python replay](../README.md#replay-kbd-01) passed. Local filesystem access remains shared until Step 12 |
 | 6 · Second provider · go-ahead | Run Codex as well as Claude Code, with the same task, limits and checks | The etalon passes with either one as the author |
 | 7 · Review by the other provider · go-ahead | Send each result to a model from the other provider, return its comments to the author, and repeat until it accepts or the round limit is reached. See [review](#review-by-another-provider) | It catches a planted change that passes every test but does something nobody asked for. A disagreement that never ends reaches you |
 | 7.5 · Automatic internal merges · **agreed** | Merge eligible tasks locally into the [integration branch](#task-merges-and-delivery) before dependent tasks start | A second task builds on the first task's change. A rejected change leaves the branch untouched. No push or PR occurs |
@@ -179,7 +179,7 @@ Three protections are not rare cases, so they stay: limits on time and attempts,
 | Which database holds real work | 3 | **Decided:** a new database on your existing PostgreSQL, with its connection in `appsettings.json` |
 | Default limits per attempt | 3 | **Accepted as proposed:** 3 attempts, 30 minutes each, adjustable per project. The Step 2 proof uses 5 minutes and Haiku, as the owner decided |
 | What judges a task | 3 | **Decided on 26 December 2026:** the project's own commands. No checker written by hand for one project, because a generic factory cannot have one. Holdout tests (Step 5) and review (Step 7) add independence |
-| Who writes holdout tests | 5 | A separate agent drafts them from the request or specification, you approve |
+| Who writes holdout tests | 5 | Implemented as proposed. A separate agent drafts them from the public request and you approve |
 | How the panel is built | 8 | Our own React screens for tasks, with the charts and layout of [Factory Control Room](https://github.com/koldovsky/project-factory-dashboard). Its task workspace is tied to its own engine |
 | Rounds between author and reviewer | 7 | 3, then you decide |
 | Whether "create the tasks" uses a model | 11 | [No](#planning-a-new-project), ordinary code |

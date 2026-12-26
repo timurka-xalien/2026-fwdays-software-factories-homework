@@ -546,7 +546,7 @@ A task asks when the checks fail on the unchanged project, the attempts are used
 
 What remains open:
 
-- A passing verdict covers only the project's commands, run on the tests in the agent's commit.
+- Without an attached [holdout](#step-5-of-the-plan-holdout-tests), a passing verdict covers only the project's commands, run on the tests in the agent's commit.
 - A finished commit is stored separately, so the next task starts from the source's base without it. [Step 7.5](plan.md#task-merges-and-delivery) will let dependent tasks start from the integrated result.
 - An exhausted subscription looks like a failed run. It uses up the attempts and then asks.
 - Project settings cannot be edited over HTTP. A [setup task](#step-4-of-the-plan-the-setup-agent) can replace the commands.
@@ -594,3 +594,15 @@ What remains open:
 - A rejected draft is redrafted in the same clone, which does not receive later commits of the project. To have an agent read a fixed project again, stop the task and create a new setup task.
 - A tool missing on the computer is only reported in the agent's notes.
 - One command for setup. Chain steps with `&&`, or commit a script to the project.
+
+## Step 5 of the plan: holdout tests
+
+The [HTTP sequence](../README.md#judge-a-task-with-private-tests) uses two tasks. A `Holdout` task inspects the base and returns a draft in its final response. Execution persists the reply-only flag across restarts and never imports this run into the candidate repository. The CLI transcript and stored reply are sensitive. Protect the run directory, database and `holdouts/` together.
+
+Workflow validates the [draft](../src/Factory.Module.Verification/Contracts/HoldoutSuite.cs) before asking for approval. Each check contains a verbatim requirement from the public request, one shell command with a `{script}` placeholder, a file extension and a UTF-8 test program. An unusable response consumes an attempt. A rejection with a comment grants another. Approval fixes the digest of the reviewed JSON. The question includes the path and digest only.
+
+A coding task can reference an approved draft from the same project and inherit its request. Omitting the reference preserves the original public-only workflow. The draft ID and SHA-256 are fixed at creation. The checker version includes the digest, so another suite cannot reuse a report. A later settings change can affect project commands on the next candidate, independently of this digest.
+
+The baseline runs only project commands because the requested behavior may still be missing. After those commands pass on the candidate, [Verification](../src/Factory.Module.Verification/Features/CandidateVerifier.cs) reads and hashes the approved file and runs each script in the disposable verification copy. A changed or missing suite gives an inconclusive verdict. A timeout or nonzero exit fails the requirement and stops the suite. Evidence records the public quote and exit status for each executed holdout. The event carries the version and verdict. Before a repair, Workflow checks the quote against the public request again.
+
+Separation is logical. Commands and candidate code run under the same local identity and can inspect the verification copy. This does not defend against malicious code or an agent searching the host. Step 12 must test the actual permissions and restrict access to the controller.

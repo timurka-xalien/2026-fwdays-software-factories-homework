@@ -30,6 +30,29 @@ internal static class ScriptedAgent
         var retry = sections.Length > 1;
         await Console.Error.WriteLineAsync("assignment " + JsonSerializer.Serialize(assignment));
 
+        // A recorded response belongs to the test harness, outside both agents' clones and prompts.
+        var replay = Path.GetFullPath("../../../replay");
+        if (assignment.StartsWith("Draft private acceptance tests", StringComparison.Ordinal))
+        {
+            var reply = await File.ReadAllTextAsync(Path.Combine(replay, "draft.json"));
+            Emit(Result(session, "success", false, reply, 1));
+            return 0;
+        }
+        var answer = Path.Combine(replay, "answer");
+        if (Directory.Exists(answer) && File.Exists(Path.Combine(replay, "draft.json")))
+        {
+            foreach (var path in Directory.EnumerateFiles(answer, "*", SearchOption.AllDirectories))
+            {
+                var target = Path.GetRelativePath(answer, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!);
+                File.Copy(path, target, overwrite: true);
+            }
+            Git("add", "--all");
+            Git("commit", "--quiet", "--message", "Replay recorded answer");
+            Emit(Result(session, "success", false, "Replayed.", 1));
+            return 0;
+        }
+
         var script = sections[0].Split("## Notes from the owner") is [_, var notes] ? notes : sections[0];
 
         var turns = 0;
@@ -56,6 +79,8 @@ internal static class ScriptedAgent
                     var file = value.Split(' ', 2);
                     await File.AppendAllTextAsync(file[0], (file.Length > 1 ? file[1] : "") + "\n");
                     break;
+                case "requirement":
+                    break; // Public text that accompanies a scripted coding assignment.
                 case "commit":
                     Git("add", "--all");
                     Git("commit", "--quiet", "--message", value);

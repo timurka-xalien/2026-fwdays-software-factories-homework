@@ -125,6 +125,8 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
         task.Property(x => x.BaselineEvidence).HasColumnName("baseline_evidence");
         task.Property(x => x.GrantedAttempts).HasColumnName("granted_attempts");
         task.Property(x => x.Draft).HasColumnName("draft");
+        task.Property(x => x.HoldoutTaskId).HasColumnName("holdout_task_id");
+        task.Property(x => x.HoldoutVersion).HasColumnName("holdout_version");
 
         var attempt = modelBuilder.Entity<TaskAttempt>();
         attempt.ToTable("agent_attempts");

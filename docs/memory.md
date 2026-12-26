@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** Follow the [direction](#direction-set-by-the-owner--25-december-2026) and [plan](plan.md). The old Step 9 stops at 9o. Steps 1 to 4 are complete. [Next session](#next-session) starts Step 5.
+**Resume here.** Follow the [direction](#direction-set-by-the-owner--25-december-2026) and [plan](plan.md). The old Step 9 stops at 9o. Steps 1 to 5 are implemented. [Next session](#next-session) starts Step 6.
 
 **Update on 26 December 2026.** The owner agreed to [automatic internal merges and one external PR per top-level request](#agreed-git-and-pr-workflow). Step 7.5 adds local integration. Step 13 adds external delivery.
 
@@ -510,6 +510,18 @@ With a new go-ahead, a coding task then asked for a `totalWithTax` function with
 
 That completes Step 4's live proof, on a small synthetic project with npm only.
 
+## Plan Step 5 · holdout tests · 26 December 2026
+
+The [implementation](architecture.md#step-5-of-the-plan-holdout-tests) follows the proposal for a separate drafting agent and owner approval. Implementation choices pending owner feedback include opt-in attachment by `holdoutTaskId`, one suite per public request, a reply in JSON with a script per check and a verbatim public quote as repair feedback. Existing coding tasks still use only their project commands.
+
+The [stand-in proof](../README.md#judge-a-task-with-private-tests) rejected an implementation that passed both visible examples, kept the private case out of repair feedback and evidence, and accepted the repair. A changed suite blocked approval and later paused a check. Restoring the file allowed the same commit to pass without another agent. The Execution and Workflow migrations were exercised on disposable PostgreSQL only.
+
+The [one-command replay](../README.md#replay-kbd-01) on Windows started from an empty Python package. One stand-in drafted a synthetic case with a fresh prefix, the harness approved the fixture, and one coding attempt replayed the Step 3 answer `65ec71d`. Commit `87008ad` passed both project commands and the holdout in 23.28 seconds overall at zero model cost. Replay removes its data after writing a summary.
+
+The second replay passed on `06c4197` in 64.87 seconds with another generated input and zero model cost. The final Windows build had zero warnings and errors. The last disposable PostgreSQL run passed all 34 selected tests, including 10 architecture and 10 holdout cases. The earlier 59-test selection caught two public generated migrations, now internal, and the known intermittent C# checkout cleanup failure. All three passed on rerun. The earlier run also passed the existing task, agent and delivery migration cases. The full suite and Linux were not run.
+
+No live agent, remote action or production isolation test. Local agents, checks and the controller still share an identity. A paid run needs a fresh go-ahead. The separate drafting agent's ability to write useful, runnable checks remains unproven with a live model.
+
 ## Next session
 
-Step 5, holdout tests. The proposed Unicode distance unit is code points, pending owner confirmation.
+Step 6 adds Codex as a second provider. Use the same public request, limits and approved tests for comparisons. The proposed Unicode distance unit is code points, pending owner confirmation.

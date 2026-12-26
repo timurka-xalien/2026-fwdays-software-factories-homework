@@ -21,8 +21,11 @@ internal sealed class FactoryTask
     public string? BaselineEvidence { get; set; }
     // Attempts a person allowed beyond the project's limit.
     public int GrantedAttempts { get; set; }
-    // A setup task's commands as the factory sorted them into passing and failing, once the owner has seen them.
+    // Setup stores the proposed commands. Holdout stores only the digest of the proposed file.
     public string? Draft { get; set; }
+    // The approved draft and the digest of its private file, fixed when the coding task is created.
+    public Guid? HoldoutTaskId { get; init; }
+    public string? HoldoutVersion { get; init; }
     public List<TaskAttempt> Attempts { get; } = [];
     public List<TaskQuestion> Questions { get; } = [];
 

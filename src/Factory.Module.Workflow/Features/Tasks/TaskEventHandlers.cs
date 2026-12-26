@@ -40,7 +40,7 @@ internal sealed class AgentRunEndedHandler(IProjectRegistry projects, IAgentRuns
                     break;
                 }
                 // The commit, the settings and both versions are fixed here, before anything judges it.
-                var versions = CheckVersions.ProjectCommandsV1;
+                var versions = CheckVersions.ProjectCommands(task.HoldoutVersion);
                 attempt.VerificationVersionId = current.VersionId;
                 attempt.RequirementsVersion = versions.RequirementsVersion;
                 attempt.CheckerVersion = versions.CheckerVersion;
@@ -76,6 +76,8 @@ internal sealed class TaskCheckedHandler(ICandidateVerifier verifier)
         if (report is null || report.TaskId != taskId || report.ProjectId != task.ProjectId ||
             report.CandidateSha != attempt.CommitSha || message.CandidateSha != attempt.CommitSha ||
             report.ConfigurationVersionId != attempt.VerificationVersionId ||
+            message.RequirementsVersion != attempt.RequirementsVersion ||
+            message.CheckerVersion != attempt.CheckerVersion ||
             report.RequirementsVersion != attempt.RequirementsVersion ||
             report.CheckerVersion != attempt.CheckerVersion || report.Verdict != message.Verdict)
             throw new InvalidOperationException("Verdict does not match the recorded commit and report.");
@@ -88,6 +90,16 @@ internal sealed class TaskCheckedHandler(ICandidateVerifier verifier)
                 "Retry the check, or stop the task?");
         else if (report.Verdict == Verdict.Passed)
             task.Stage = TaskStage.Done;
+        else if (report.Reason == "HoldoutFailed")
+        {
+            var requirement = await verifier.ReadFailedRequirementAsync(report, cancellationToken);
+            if (task.HoldoutVersion == null || string.IsNullOrWhiteSpace(requirement) ||
+                !task.Text.Contains(requirement, StringComparison.Ordinal))
+                task.Ask(TaskQuestionKind.Check, "Holdout evidence could not be verified. Retry or stop?");
+            else
+                task.NextAttempt(attempt.CommitSha!,
+                    $"Commit {attempt.CommitSha} failed this requirement: {requirement}\nCommit a fix on top of it.");
+        }
         else
         {
             var failure = await verifier.ReadFailureAsync(report, cancellationToken);

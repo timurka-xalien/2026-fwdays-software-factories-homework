@@ -17,6 +17,21 @@ internal static class TaskMessages
     public static string LimitReached(int attempts) =>
         $"{attempts} attempts did not produce a verified commit. Retry grants one more attempt. Or stop the task?";
 
+    public static string HoldoutBrief(string request) => $$"""
+        Draft private acceptance tests for the following public request. Do not implement the request.
+        Reply only with JSON, no markdown, under 20000 characters, in this format:
+        {"checks":[{"requirement":"exact quote from the request","command":"node {script}","extension":"js","script":"..."}]}
+        Write one or more independent checks. Exercise unseen cases that a solution hardcoding the examples
+        would fail. Each requirement must be a nonempty verbatim quote from the public request.
+        Choose the project's tools. Each command is one shell line containing {script}, replaced by the
+        generated file name in the root of a clean candidate checkout after project checks. Extension is
+        alphanumeric without a dot. Script is the complete UTF-8 test program. Exit 0 only for a pass.
+        No installations, network, publishing or changes outside the checkout. Do not write or commit tests.
+
+        ## Public request
+        {{request}}
+        """;
+
     public static string BaselineFailed(CommitCheckReport report)
     {
         var step = report.Result.Steps?.LastOrDefault(s => !s.Succeeded);
@@ -28,13 +43,14 @@ internal static class TaskMessages
     }
 
     // The task, and for a later attempt what was wrong with the earlier work.
-    public static string Assignment(string task, TaskAttempt attempt, TaskAttempt? previous)
+    public static string Assignment(string task, TaskAttempt attempt, TaskAttempt? previous, bool replyOnly = false)
     {
         if (previous == null)
             return task;
         var text = new StringBuilder(task.TrimEnd());
         text.Append("\n\n## Earlier attempts\nThis task was attempted before and the work was not accepted. ")
-            .Append("You are in the same clone, with its commits and uncommitted files. Continue from them.\n");
+            .Append(replyOnly ? "Return a complete replacement reply.\n"
+                : "You are in the same clone, with its commits and uncommitted files. Continue from them.\n");
         // A judged commit means the run itself ended well.
         if (previous.Verdict == null && previous.Problems.Length > 0)
         {

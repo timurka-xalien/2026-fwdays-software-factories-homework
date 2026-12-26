@@ -17,6 +17,9 @@ public sealed record CheckResult(Verdict Verdict, string Reason, CommandResult? 
     public IReadOnlyList<ProjectCommandResult>? Steps { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<HoldoutResult>? Holdouts { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? ModifiedFiles { get; init; }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -57,6 +60,7 @@ public interface ICandidateVerifier
         CancellationToken token = default);
     // The project command that ended a failed check, read from intact evidence. Null when there is none.
     Task<ProjectCommandResult?> ReadFailureAsync(VerificationReport report, CancellationToken token = default);
+    Task<string?> ReadFailedRequirementAsync(VerificationReport report, CancellationToken token = default);
     Task<VerificationReport?> FindAsync(Guid attemptId, CancellationToken token = default);
     Task<bool> EvidenceIntactAsync(VerificationReport report, CancellationToken token = default);
 }
@@ -67,6 +71,8 @@ public sealed record CheckVersions(string RequirementsVersion, string CheckerVer
     public static CheckVersions Kbd01PublicV1 { get; } = new("kbd-01-public/v1", "kbd-01-utf8/v1");
     // The commands themselves belong to the project settings version recorded beside this label.
     public static CheckVersions ProjectCommandsV1 { get; } = new("project-settings/v1", "exit-code/v1");
+    public static CheckVersions ProjectCommands(string? holdoutVersion) => holdoutVersion == null
+        ? ProjectCommandsV1 : new("project-settings/v1", $"exit-code/v1+holdout/v1/{holdoutVersion}");
 }
 
 public sealed record VerificationRequest(Guid ProjectId, Guid TaskId, Guid AttemptId,
@@ -74,6 +80,9 @@ public sealed record VerificationRequest(Guid ProjectId, Guid TaskId, Guid Attem
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CheckCommands? Commands { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? HoldoutVersion { get; init; }
 }
 
 public enum Verdict { Passed = 1, Failed, Inconclusive }

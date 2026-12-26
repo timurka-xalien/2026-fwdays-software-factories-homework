@@ -285,6 +285,10 @@ namespace Factory.Module.Execution.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("project_id");
 
+                    b.Property<bool>("ReplyOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reply_only");
+
                     b.Property<string>("Repository")
                         .IsRequired()
                         .HasColumnType("text")

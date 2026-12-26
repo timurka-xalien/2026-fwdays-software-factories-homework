@@ -60,6 +60,9 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
             case TaskStage.Checks when task.Kind == TaskKind.Setup:
                 await CheckDraftAsync(task, token);
                 break;
+            case TaskStage.Checks when task.Kind == TaskKind.Holdout:
+                await ReviewHoldoutAsync(task, token);
+                break;
             case TaskStage.Checks:
                 await CheckCommitAsync(task, token);
                 break;
@@ -76,9 +79,9 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
             return;
         }
 
-        // A setup task has no checks to try yet. This still proves that the repository and its base can be read.
-        var setup = task.Kind == TaskKind.Setup;
-        var commands = setup ? new CheckCommands(null, ["exit 0"], Timeout(source)) : Commands(source);
+        // Drafting needs only a readable base. The coding task runs the project's baseline before implementation.
+        var drafting = task.Kind != TaskKind.Code;
+        var commands = drafting ? new CheckCommands(null, ["exit 0"], Timeout(source)) : Commands(source);
         var report = await commits.CheckAsync(new CommitCheckRequest(task.ProjectId, current.VersionId,
             source.Repository, source.Base, commands, task.DataDirectory), token);
         await ChangeAsync(task.Id, TaskStage.ToDo, locked =>
@@ -91,7 +94,7 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
             }
             else
                 locked.Ask(TaskQuestionKind.Baseline,
-                    setup ? SetupMessages.NoBase(report) : TaskMessages.BaselineFailed(report));
+                    drafting ? SetupMessages.NoBase(report) : TaskMessages.BaselineFailed(report));
         }, token);
     }
 
@@ -122,16 +125,21 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
 
         var agent = current.Settings.Agent ?? new AgentSettings();
         var previous = task.Attempts.SingleOrDefault(a => a.Number == attempt.Number - 1);
-        var setup = task.Kind == TaskKind.Setup;
-        var assignment = TaskMessages.Assignment(setup ? SetupMessages.Brief(task) : task.Text, attempt, previous);
+        var brief = task.Kind switch
+        {
+            TaskKind.Setup => SetupMessages.Brief(task),
+            TaskKind.Holdout => TaskMessages.HoldoutBrief(task.Text),
+            _ => task.Text
+        };
+        var assignment = TaskMessages.Assignment(brief, attempt, previous, task.Kind == TaskKind.Holdout);
         try
         {
             await runs.StartAsync(new AgentRunRequest(attempt.Id, task.ProjectId, current.VersionId, agent.Name,
                 agent.Model,
                 current.Settings.Billing == BillingMode.Api ? AgentBilling.ApiKey : AgentBilling.Subscription,
                 TimeSpan.FromMinutes(agent.TimeLimitMinutes), source.Repository, task.BaseSha!,
-                setup ? null : source.Setup, Timeout(source), assignment,
-                task.DataDirectory, task.Id, attempt.SinceSha), token);
+                task.Kind == TaskKind.Code ? source.Setup : null, Timeout(source), assignment,
+                task.DataDirectory, task.Id, attempt.SinceSha, ReplyOnly: task.Kind == TaskKind.Holdout), token);
         }
         catch (ArgumentException error)
         {
@@ -161,8 +169,32 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
             new VerificationRequest(task.ProjectId, task.Id, attempt.CheckId, attempt.VerificationVersionId.Value,
                 attempt.CommitSha!, new(attempt.RequirementsVersion!, attempt.CheckerVersion!))
             {
-                Commands = Commands(source)
+                Commands = Commands(source), HoldoutVersion = task.HoldoutVersion
             }, token);
+    }
+
+    // Review the actual bytes that would run. Nothing in the draft is executed before approval.
+    private async Task ReviewHoldoutAsync(FactoryTask task, CancellationToken token)
+    {
+        var run = await runs.GetAsync(task.LatestAttempt!.Id, token);
+        var suite = HoldoutSuite.Parse(run?.Message ?? "", task.Text);
+        var version = suite == null ? null : await suite.SaveAsync(task.DataDirectory, token);
+        await ChangeAsync(task.Id, TaskStage.Checks, locked =>
+        {
+            if (version == null)
+            {
+                locked.LatestAttempt!.Verdict = Verdict.Failed;
+                locked.LatestAttempt.VerdictReason = "DraftUnusable";
+                locked.NextAttempt(locked.BaseSha!, "Invalid holdout draft. Follow the JSON format exactly and " +
+                    "quote each requirement verbatim from the request.");
+                return;
+            }
+            locked.Draft = version;
+            locked.Stage = TaskStage.HumanReview;
+            locked.Ask(TaskQuestionKind.Approval,
+                $"Inspect the private checks at {HoldoutSuite.FileName(task.DataDirectory, version)} " +
+                $"(SHA-256 {version}). They will run with your rights. Approve, Reject with a comment, or Stop.");
+        }, token);
     }
 
     // The draft runs on the project's own base, so whatever else the agent changed cannot make it pass. A project

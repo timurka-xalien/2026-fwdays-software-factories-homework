@@ -36,7 +36,9 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
         VerificationRequest request, CancellationToken token)
     {
         RequireCommitId(request.CandidateSha);
-        if ((request.Commands != null) != (request.Versions == CheckVersions.ProjectCommandsV1))
+        if (request.Commands != null
+            ? request.Versions != CheckVersions.ProjectCommands(request.HoldoutVersion)
+            : request.HoldoutVersion != null || request.Versions == CheckVersions.ProjectCommandsV1)
             throw new InvalidOperationException("Project commands and their checker version go together.");
         ISyntheticCheck? check = null;
         if (request.Commands == null && !installed.TryGetValue(request.Versions, out check))
@@ -61,8 +63,17 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
             if (request.Commands is { } commands)
             {
                 // A separate clone: project commands leave packages and build output behind.
-                result = (await projectCheck.RunAsync(source, request.CandidateSha, commands, directory,
-                    token)).Result;
+                var (sha, checksResult) = await projectCheck.RunAsync(source, request.CandidateSha, commands,
+                    directory, token);
+                result = sha != null && sha != request.CandidateSha
+                    ? new(Verdict.Inconclusive, "CommitMismatch") : checksResult;
+                if (result.Verdict == Verdict.Passed && request.HoldoutVersion is { } version)
+                {
+                    var suite = await HoldoutSuite.LoadAsync(root, version, token);
+                    result = suite == null
+                        ? result with { Verdict = Verdict.Inconclusive, Reason = "HoldoutUnavailable" }
+                        : await RunHoldoutsAsync(directory, suite, commands.CommandTimeout, result, token);
+                }
             }
             else
             {
@@ -95,6 +106,33 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
             }
         }
         return report;
+    }
+
+    private static async Task<CheckResult> RunHoldoutsAsync(string directory, HoldoutSuite suite, TimeSpan timeout,
+        CheckResult result, CancellationToken token)
+    {
+        var outcomes = new List<HoldoutResult>();
+        foreach (var check in suite.Checks)
+        {
+            var name = $"holdout-{Guid.NewGuid():N}.{check.Extension}";
+            var path = Path.Combine(directory, name);
+            await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                await file.WriteAsync(System.Text.Encoding.UTF8.GetBytes(check.Script), token);
+            try
+            {
+                var command = check.Command.Replace("{script}", name, StringComparison.Ordinal);
+                var step = await ProjectCommand.ShellAsync(directory, command, timeout, token);
+                // Command, output and script may all reveal the private case. Never add them to Steps.
+                outcomes.Add(new(check.Requirement, step.ExitCode));
+                if (!step.Succeeded)
+                    return result with { Verdict = Verdict.Failed, Reason = "HoldoutFailed", Holdouts = outcomes };
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+        return result with { Reason = "HoldoutsPassed", Holdouts = outcomes };
     }
 
     private static async Task RequireCleanCheckoutAsync(LocalRepository repository, string directory, string sha,
@@ -143,12 +181,23 @@ internal sealed class CandidateVerifier(VerificationDbContext db, IEnumerable<IS
 
     public async Task<ProjectCommandResult?> ReadFailureAsync(VerificationReport report, CancellationToken token)
     {
+        var result = await FailedResultAsync(report, token);
+        return result?.Steps?.LastOrDefault(step => !step.Succeeded);
+    }
+
+    public async Task<string?> ReadFailedRequirementAsync(VerificationReport report, CancellationToken token)
+    {
+        var result = await FailedResultAsync(report, token);
+        return result?.Holdouts?.FirstOrDefault(step => step.ExitCode != 0)?.Requirement;
+    }
+
+    private async Task<CheckResult?> FailedResultAsync(VerificationReport report, CancellationToken token)
+    {
         if (report.Verdict != Verdict.Failed || !await EvidenceIntactAsync(report, token))
             return null;
         await using var file = File.OpenRead(report.EvidencePath);
         using var evidence = await JsonDocument.ParseAsync(file, cancellationToken: token);
-        var result = evidence.RootElement.GetProperty("result").Deserialize<CheckResult>();
-        return result?.Steps?.LastOrDefault(step => !step.Succeeded);
+        return evidence.RootElement.GetProperty("result").Deserialize<CheckResult>();
     }
 
     public async Task<bool> EvidenceIntactAsync(VerificationReport report, CancellationToken token)
