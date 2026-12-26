@@ -103,7 +103,7 @@ Until Step 4, we write each project's setup and check commands by hand.
 
 | Step | Afterwards the factory can | Proof |
 | --- | --- | --- |
-| 4 · Setup agent · go-ahead | Prepare a new project once. An agent drafts the setup script and check commands, you approve them, and every task reuses them. See [project setup](#project-setup) | A repository it has not seen passes its own checks after setup. The next task starts without a setup agent |
+| 4 · Setup agent · go-ahead · **done** 26 December 2026 | Prepare a new project once. An agent drafts the setup script and check commands, you approve them, and every task reuses them. See [project setup](#project-setup) | A repository it has not seen passes its own checks after setup. The next task starts without a setup agent |
 | 5 · Holdout tests | Judge a commit with tests the agent never sees. A failure tells the agent which requirement broke, not the test | Code that special-cases the visible examples passes them and fails the holdout |
 | 6 · Second provider · go-ahead | Run Codex as well as Claude Code, with the same task, limits and checks | The etalon passes with either one as the author |
 | 7 · Review by the other provider · go-ahead | Send each result to a model from the other provider, return its comments to the author, and repeat until it accepts or the round limit is reached. See [review](#review-by-another-provider) | It catches a planted change that passes every test but does something nobody asked for. A disagreement that never ends reaches you |
@@ -269,7 +269,7 @@ Fixed rules make this decision. A model may add a reason to ask you, but it can 
 | A clone and its packages, such as `npm ci` | At the start of each task | The factory, before the agent starts |
 | Writing code and running tests | During the task | The agent |
 
-When you register a project, the setup agent reads files such as `global.json`, `package.json`, the README and the CI configuration. It drafts the script and the check commands and tries them until the unchanged project passes. You approve the result, and the factory saves it as a version of the project's settings. After that the factory runs the script itself. If a project needs a system package, the agent reports it and we extend the image. For an empty project you choose the technology.
+When you register a project and give it a setup task, the setup agent reads files such as `global.json`, `package.json`, the README and the CI configuration. It drafts the setup command and the check commands and tries them until the unchanged project passes. If the project fails a declared check, nothing is saved and the task waits for you (decided by the owner on 26 December 2026). Fix the project and retry, or say explicitly to drop that check. You approve the result, and the factory saves it as a version of the project's settings. After that the factory runs the script itself. If a project needs a system package, the agent reports it and we extend the image. For an empty project you choose the technology.
 
 ```text
 /data/projects/shop/tools/     shared tools, agents can only read them

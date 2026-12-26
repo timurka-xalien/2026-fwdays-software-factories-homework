@@ -28,11 +28,11 @@ internal static class TaskMessages
     }
 
     // The task, and for a later attempt what was wrong with the earlier work.
-    public static string Assignment(FactoryTask task, TaskAttempt attempt, TaskAttempt? previous)
+    public static string Assignment(string task, TaskAttempt attempt, TaskAttempt? previous)
     {
         if (previous == null)
-            return task.Text;
-        var text = new StringBuilder(task.Text.TrimEnd());
+            return task;
+        var text = new StringBuilder(task.TrimEnd());
         text.Append("\n\n## Earlier attempts\nThis task was attempted before and the work was not accepted. ")
             .Append("You are in the same clone, with its commits and uncommitted files. Continue from them.\n");
         // A judged commit means the run itself ended well.
@@ -57,6 +57,6 @@ internal static class TaskMessages
         return text + $"Command: {step.Command}\nResult: {Ending(step)}\nEnd of its output:\n{output}\n";
     }
 
-    private static string Ending(ProjectCommandResult step) =>
+    internal static string Ending(ProjectCommandResult step) =>
         step.ExitCode is { } code ? $"exited with code {code}" : "ran out of time";
 }

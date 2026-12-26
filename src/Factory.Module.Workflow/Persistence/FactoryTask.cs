@@ -21,6 +21,8 @@ internal sealed class FactoryTask
     public string? BaselineEvidence { get; set; }
     // Attempts a person allowed beyond the project's limit.
     public int GrantedAttempts { get; set; }
+    // A setup task's commands as the factory sorted them into passing and failing, once the owner has seen them.
+    public string? Draft { get; set; }
     public List<TaskAttempt> Attempts { get; } = [];
     public List<TaskQuestion> Questions { get; } = [];
 
@@ -65,6 +67,8 @@ internal sealed class TaskAttempt
     public string? CheckerVersion { get; set; }
     public Verdict? Verdict { get; set; }
     public string? VerdictReason { get; set; }
+    // A setup draft has no verification report, only this evidence file.
+    public string? CheckEvidence { get; set; }
 }
 
 internal sealed class TaskQuestion
@@ -75,6 +79,7 @@ internal sealed class TaskQuestion
     public required TaskQuestionKind Kind { get; init; }
     public required string Prompt { get; init; }
     public TaskAnswer? Answer { get; set; }
+    public string? Comment { get; set; }
     public Guid? AnswerVersionId { get; set; }
     public DateTimeOffset? AnsweredAt { get; set; }
 }

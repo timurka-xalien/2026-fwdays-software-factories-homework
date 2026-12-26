@@ -14,14 +14,18 @@ internal sealed class FactoryTasks(WorkflowDbContext db, IProjectRegistry projec
     public async Task<Guid> CreateAsync(Guid projectId, TaskKind kind, string text, string dataDirectory,
         CancellationToken token)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         if (!Enum.IsDefined(kind))
             throw new ArgumentException("Unknown task kind.", nameof(kind));
+        if (kind == TaskKind.Code)
+            ArgumentException.ThrowIfNullOrWhiteSpace(text);
         var current = await projects.GetCurrentAsync(projectId, token)
             ?? throw new KeyNotFoundException($"No active project with ID {projectId}.");
         if (current.Settings is not { Source: not null, Verification: VerificationProfile.ProjectCommandsV1 })
-            throw new ArgumentException("The project needs a repository and check commands.", nameof(projectId));
+            throw new ArgumentException("The project needs a repository.", nameof(projectId));
+        if (kind == TaskKind.Code && current.Settings.Source.Checks.Count == 0)
+            throw new ArgumentException("The project has no check commands yet. Create a Setup task first.",
+                nameof(projectId));
 
         var task = new FactoryTask
         {
@@ -49,7 +53,8 @@ internal sealed class FactoryTasks(WorkflowDbContext db, IProjectRegistry projec
             run = current ?? run;
             var report = await verifier.FindAsync(attempt.CheckId, token);
             attempts.Add(new(attempt.Id, attempt.Number, current?.State.ToString(), current?.Problems ?? [],
-                current?.CommitSha, attempt.Verdict?.ToString(), attempt.VerdictReason, report?.EvidencePath,
+                current?.CommitSha, attempt.Verdict?.ToString(), attempt.VerdictReason,
+                report?.EvidencePath ?? attempt.CheckEvidence,
                 current?.Model, current?.CostUsd, current?.InputTokens, current?.OutputTokens,
                 current?.RunDirectory));
         }
@@ -68,11 +73,14 @@ internal sealed class FactoryTasks(WorkflowDbContext db, IProjectRegistry projec
             t.CreatedAt)).ToList();
     }
 
-    public async Task<AnswerResult> AnswerAsync(Guid taskId, Guid questionId, TaskAnswer answer,
+    public async Task<AnswerResult> AnswerAsync(Guid taskId, Guid questionId, TaskAnswer answer, string? comment,
         CancellationToken token)
     {
         if (!Enum.IsDefined(answer))
             throw new ArgumentOutOfRangeException(nameof(answer));
+        comment = string.IsNullOrWhiteSpace(comment) ? null : comment.Trim();
+        if (answer == TaskAnswer.Reject && comment == null)
+            throw new ArgumentException("Say in a comment what to change.", nameof(comment));
         await using var transaction = await db.Database.BeginTransactionAsync(token);
         var task = await db.LockFactoryTaskAsync(taskId, token);
         var question = task?.Questions.SingleOrDefault(q => q.Id == questionId);
@@ -80,35 +88,80 @@ internal sealed class FactoryTasks(WorkflowDbContext db, IProjectRegistry projec
             return AnswerResult.QuestionNotFound;
         if (question.Answer != null || task.OpenQuestion != question)
             return AnswerResult.AlreadyResolved;
+        var allowed = answer == TaskAnswer.Stop || question.Kind switch
+        {
+            TaskQuestionKind.Approval => answer is TaskAnswer.Approve or TaskAnswer.Reject,
+            TaskQuestionKind.Failing => answer is TaskAnswer.Retry or TaskAnswer.Reject ||
+                // Something must be left to check.
+                answer == TaskAnswer.DropFailing && SetupDraft.FromJson(task.Draft!).Checks.Count > 0,
+            _ => answer == TaskAnswer.Retry
+        };
+        if (!allowed)
+            return AnswerResult.AnswerNotAllowed;
         var current = await projects.GetCurrentAsync(task.ProjectId, token);
-        if (current is null && answer == TaskAnswer.Retry)
+        if (current is null && answer != TaskAnswer.Stop)
             return AnswerResult.ProjectInactive;
 
         question.Answer = answer;
+        question.Comment = comment;
         question.AnswerVersionId = current?.VersionId;
         question.AnsweredAt = DateTimeOffset.UtcNow;
         if (answer == TaskAnswer.Stop)
             task.State = TaskState.Cancelled;
+        else if (answer is TaskAnswer.Approve or TaskAnswer.DropFailing)
+        {
+            question.AnswerVersionId = await SaveSetupAsync(task, current!, token);
+            task.State = TaskState.Active;
+            task.Stage = TaskStage.Done;
+        }
         else
-            Resume(task, question.Kind);
+            Resume(task, question, answer, comment);
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         db.ChangeTracker.Clear();
         return AnswerResult.Applied;
     }
 
-    private static void Resume(FactoryTask task, TaskQuestionKind kind)
+    // The projects module saves apart from this task. If the controller dies in between, approving again finds
+    // the same commands already saved and adds no version.
+    private async Task<Guid> SaveSetupAsync(FactoryTask task, ProjectConfiguration current, CancellationToken token)
     {
+        var drafted = SetupDraft.FromJson(task.Draft!);
+        var tried = await projects.GetVersionAsync(task.ProjectId, task.LatestAttempt!.VerificationVersionId!.Value,
+            token);
+        if (current.Settings.Source is not { } source || source.Repository != tried!.Settings.Source!.Repository ||
+            source.Base != tried.Settings.Source.Base)
+            throw new ArgumentException(
+                "The project's repository or base changed since these commands ran. Reject to draft them again.");
+        var saved = await projects.UpdateSettingsAsync(task.ProjectId, current.VersionId, current.Settings with
+        {
+            Source = source with { Setup = drafted.Setup, Checks = drafted.Checks }
+        }, token);
+        return saved.VersionId;
+    }
+
+    private static void Resume(FactoryTask task, TaskQuestion question, TaskAnswer answer, string? comment)
+    {
+        var kind = question.Kind;
         task.State = TaskState.Active;
         var latest = task.LatestAttempt;
-        if (kind == TaskQuestionKind.AttemptLimit)
+        if (answer == TaskAnswer.Reject || kind == TaskQuestionKind.Setup)
+        {
+            // A person asked for this attempt, so it does not use up the limit.
+            task.Draft = null;
             task.GrantedAttempts++;
-        else if (kind == TaskQuestionKind.Check)
+            task.NextAttempt(latest!.CommitSha!, SetupMessages.SentBack(comment, question.Prompt));
+        }
+        else if (kind == TaskQuestionKind.AttemptLimit)
+            task.GrantedAttempts++;
+        else if (kind is TaskQuestionKind.Check or TaskQuestionKind.Failing)
         {
             // The same commit is judged again, and the earlier report stays.
             latest!.CheckId = Guid.CreateVersion7();
             latest.Verdict = null;
             latest.VerdictReason = null;
+            latest.CheckEvidence = null;
+            task.Stage = TaskStage.Checks;
         }
         else if (task.Stage == TaskStage.InProgress && latest is { RunState: not null })
             // That run is over, so retrying means another one.

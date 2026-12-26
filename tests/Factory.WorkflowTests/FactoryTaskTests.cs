@@ -17,7 +17,7 @@ using static Factory.Infrastructure.Local.LocalRepository;
 namespace Factory.WorkflowTests;
 
 // The whole loop through the HTTP API, with the real workers and checks. The stand-in plays the agent.
-public class FactoryTaskTests : PostgresScenario
+public partial class FactoryTaskTests : PostgresScenario
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {

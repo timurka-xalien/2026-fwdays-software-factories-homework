@@ -74,17 +74,30 @@ internal sealed class ProjectCheck(ILogger<ProjectCheck> logger) : ICommitCheck
         CancellationToken token)
     {
         var steps = new List<ProjectCommandResult>();
-        var failure = "SetupFailed";
-        var all = commands.Setup == null ? commands.Checks : [commands.Setup, .. commands.Checks];
-        foreach (var command in all)
+        string? failed = null;
+        if (commands.Setup != null)
         {
-            if (steps.Count > 0 || commands.Setup == null)
-                failure = "CheckFailed";
+            var setup = await ProjectCommand.ShellAsync(directory, commands.Setup, commands.CommandTimeout, token);
+            steps.Add(setup);
+            if (!setup.Succeeded)
+                return new(Verdict.Failed, setup.ExitCode == null ? "TimedOut" : "SetupFailed") { Steps = steps };
+        }
+        foreach (var command in commands.Checks)
+        {
             var step = await ProjectCommand.ShellAsync(directory, command, commands.CommandTimeout, token);
             steps.Add(step);
             if (!step.Succeeded)
-                return new(Verdict.Failed, step.ExitCode == null ? "TimedOut" : failure) { Steps = steps };
+            {
+                failed ??= step.ExitCode == null ? "TimedOut" : "CheckFailed";
+                if (!commands.RunAll)
+                    break;
+            }
         }
+        if (failed != null)
+            return new(Verdict.Failed, failed) { Steps = steps };
+        // Nothing failed, but nothing was checked either.
+        if (commands.Checks.Count == 0)
+            return new(Verdict.Inconclusive, "NoChecks") { Steps = steps };
 
         // Recorded, not judged: restore and code generation may rewrite committed files, as they do in CI.
         var changed = await LocalCommand.RunAsync(directory, "git", token,

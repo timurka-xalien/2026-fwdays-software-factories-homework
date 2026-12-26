@@ -432,13 +432,13 @@ Include `TaskId` and `AttemptId` as queryable event metadata and carry them thro
 
 The [writer](../src/Factory.Infrastructure/Messaging/EventWriter.cs) uses a module-owned `IIntegrationEvent` contract with a stable source, type and version. It creates one envelope, serializes the payload once and stages both rows in the caller's context. A fresh staging call creates a new identity. Redelivery reads the existing Outbox row.
 
-The [dispatcher](../src/Factory.Infrastructure/Messaging/OutboxDispatcher.cs) scans committed pending events by occurrence time and ID in pages of 50. It matches all three contract fields. Each [subscription](../src/Factory.Infrastructure/Messaging/EventHandling.cs) has a stable handler ID and a fresh scope. It inserts the receipt with `ON CONFLICT DO NOTHING` before invoking the handler. Competing inserts for the same key wait for the first transaction. A rollback releases the claim. A commit suppresses the other invocation. The handler uses the supplied context for its writes and any follow-up events. The subscription saves and commits them with the receipt.
+The [dispatcher](../src/Factory.Infrastructure/Messaging/OutboxDispatcher.cs) scans pending deliveries, one per message and handler, by occurrence time in pages of 50. It matches all three contract fields. Each [subscription](../src/Factory.Infrastructure/Messaging/EventHandling.cs) has a stable handler ID and a fresh scope. It inserts the receipt with `ON CONFLICT DO NOTHING` before invoking the handler. Competing inserts for the same key wait for the first transaction. A rollback releases the claim. A commit suppresses the other invocation. The handler uses the supplied context for its writes and any follow-up events. The subscription saves and commits them with the receipt.
 
-The [worker](../src/Factory.Api/OutboxWorker.cs) retries after two seconds. It polls messages with no dispatch timestamp, including those with no known route. It also checks acknowledged messages for missing receipts under the currently registered source, type, version and handler IDs. An unrelated or retired handler's receipt cannot satisfy a current handler. A failed handler can retry even if another controller has already set the timestamp.
+The [worker](../src/Factory.Api/OutboxWorker.cs) retries after two seconds. `infrastructure.outbox_routes` lists the handlers of each contract. A database trigger adds one row to `infrastructure.outbox_deliveries` per route whenever a message is inserted, whichever process inserts it. The dispatcher reads only pending rows. Each handler is acknowledged on its own, and the last one sets the message's dispatch timestamp.
 
-For example, the [Python run](KBD-01-Python.md#why-the-task-needed-recovery) had a receipt for `workflow.candidate-checked` but lacked `workflow.task-checked`. The current controller can deliver the original event again. The existing receipt suppresses the first handler. The second checks the report, commit and evidence before advancing the task. This preserves the first acknowledgement time, event identity and history.
+For example, the [Python run](KBD-01-Python.md#why-the-task-needed-recovery) had a receipt for `workflow.candidate-checked` but lacked `workflow.task-checked`. Now each has its own delivery row, so an older controller that knows only the first handler leaves the second one pending.
 
-**Deployment implications.** Keep handler IDs stable. A new or renamed handler will receive retained outbox messages for its contract, including previously acknowledged ones. Use a new contract version for a different meaning. The query compares receipts against retained messages on each poll, so the cost grows with retained history. There is no quarantine, backoff or strict ordering guarantee.
+**Deployment implications.** Keep handler IDs stable. A new or renamed handler needs a migration that adds its route, and it receives only later messages unless that migration also adds rows for earlier ones. A test compares the migrated routes with the registered handlers. A message with no route stays pending with no delivery rows. There is no quarantine, backoff or strict ordering guarantee.
 
 The [rehearsal](../README.md#check-event-delivery) forces the database failures below and rebuilds the service provider between polls. It simulates a lost acknowledgement with a database constraint. The [Step 7 rehearsal](../README.md#check-mock-execution) also kills a controller at a quota checkpoint and recovers it in a different process. A committed database receipt cannot guarantee a single external CLI launch or remote PR creation.
 
@@ -545,5 +545,48 @@ What remains open:
 - A passing verdict covers only the project's commands, run on the tests in the agent's commit.
 - A finished commit is stored separately, so the next task starts from the source's base without it. [Step 7.5](plan.md#task-merges-and-delivery) will let dependent tasks start from the integrated result.
 - An exhausted subscription looks like a failed run. It uses up the attempts and then asks.
-- Project settings cannot be changed over HTTP. A wrong command means registering the project again.
+- Project settings cannot be edited over HTTP. A [setup task](#step-4-of-the-plan-the-setup-agent) can replace the commands.
 
+
+## Step 4 of the plan: the setup agent
+
+A [setup task](../README.md#let-an-agent-draft-the-commands) drafts a project's setup and check commands. Register the project with its repository only, and no coding task is accepted until the commands are approved.
+
+```mermaid
+flowchart LR
+    ToDo -->|repository and base can be read| InProgress
+    InProgress -->|finished run| Checks
+    Checks -->|every command passes or the project fails one| HumanReview
+    Checks -->|unusable draft| InProgress
+    HumanReview -->|Retry after the project is fixed| Checks
+    HumanReview -->|Reject with a comment| InProgress
+    HumanReview -->|Approve or DropFailing| Done
+```
+
+It uses the stages, attempts, limits and questions of a coding task. What differs:
+
+| Rule | Why |
+| --- | --- |
+| The agent's result is one committed file, [`factory-setup.json`](../src/Factory.Module.Workflow/Features/Tasks/SetupDraft.cs) | A draft belongs to one exact commit, and the factory reads it the same way for every agent |
+| The factory runs the draft on the project's latest base commit in a fresh clone | The agent saying the checks pass proves nothing, and editing the project in its clone cannot make them pass |
+| A project that fails a declared check blocks setup. Nothing is saved until the owner decides | The owner's rule of 26 December 2026. Work does not start on a project with problems |
+| `Retry` runs the same commands again without an agent | A fix to the project needs no new draft and costs nothing |
+| `DropFailing` is a separate answer from `Approve` | A check is never dropped by a routine approval |
+| Each passing check is shown with the end of its output | A command can pass without checking anything. Only the person approving can see that |
+| `Approve` or `DropFailing` saves a new settings version. The project itself is not changed | Later tasks use the commands with no setup agent |
+| A rejection, or a retry when nothing could be a check, grants its own attempt | A person asked for it, so it does not use up the limit for failures |
+| A project with no checks gets no coding task, and no commit of it can pass | Nothing checked must never read as passed |
+
+The agent names each declared check as passing or failing, and the factory runs both lists to the end. A failure goes to the owner whatever the agent called the command, so an agent cannot remove a check after seeing it fail. `Reject` gives the agent what the owner saw.
+
+No new event was needed. The factory runs the draft inside the task's own step, as it runs the first check of a coding task.
+
+What remains open:
+
+- One real agent has followed the [instructions](../src/Factory.Module.Workflow/Features/Tasks/SetupMessages.cs), on a small synthetic project. Larger projects are untried.
+- The factory cannot know about a check the agent did not name.
+- Draft commands, failing ones included, run with your user rights before you approve them.
+- Approval cannot edit a command. Reject with a comment instead.
+- A rejected draft is redrafted in the same clone, which does not receive later commits of the project. To have an agent read a fixed project again, stop the task and create a new setup task.
+- A tool missing on the computer is only reported in the agent's notes.
+- One command for setup. Chain steps with `&&`, or commit a script to the project.

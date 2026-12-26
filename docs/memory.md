@@ -1,6 +1,6 @@
 # Project memory
 
-**Resume here.** Follow the [direction](#direction-set-by-the-owner--25-december-2026) and [plan](plan.md). The old Step 9 stops at 9o. Steps 1 to 3 are complete. The [Python run](KBD-01-Python.md) exposed a delivery issue that is now fixed. [Next session](#next-session) starts Step 4.
+**Resume here.** Follow the [direction](#direction-set-by-the-owner--25-december-2026) and [plan](plan.md). The old Step 9 stops at 9o. Steps 1 to 4 are complete. [Next session](#next-session) starts Step 5.
 
 **Update on 26 December 2026.** The owner agreed to [automatic internal merges and one external PR per top-level request](#agreed-git-and-pr-workflow). Step 7.5 adds local integration. Step 13 adds external delivery.
 
@@ -474,10 +474,36 @@ Neither live run exercised repair, exhausted subscription, inconclusive verifica
 
 ## Missing handler receipts · 26 December 2026
 
-The [dispatcher](architecture.md#step-4-delivery-behavior) now finds acknowledged messages missing a current handler's receipt. The original message goes through the normal transactional inbox. Completed handlers keep their receipts and the missing handler still checks evidence. No schema change or manual requeue is required. New or renamed handler IDs catch up on retained messages for their contract. Polling cost grows with retained history.
+The first fix compared receipts against retained messages on every poll. It was replaced the same day by [per-handler delivery rows](architecture.md#step-4-delivery-behavior): migrations list the handlers of each event, and a trigger adds one pending row for each. A new handler now needs a migration and receives later messages only.
 
-The new two-controller regression failed before the fix and passed afterwards. The [HTTP regression](../README.md#check-event-delivery) recreated the Python incident with a stand-in and reached `Done` with one run, one report, one verification event and two handler receipts. Release built on Windows with zero warnings and errors. All 52 offline tests passed. A separate disposable PostgreSQL run passed 30 selected tests covering messaging, architecture, HTTP tasks and pinned verification. These runs overlap. The full database suite and another paid run were not performed.
+The owner committed it as partial and unverified. On 26 December 2026 a clean clone of that commit passed 176 of 177 tests on Windows with disposable PostgreSQL, the delivery and upgrade tests included. A C# project check left its temporary copy behind once. Its group of 12 passed on rerun.
+
+## Plan Step 4 · setup agent · 26 December 2026
+
+A [setup task](../README.md#let-an-agent-draft-the-commands) has an agent draft a project's commands, runs them on the unchanged project and saves them only after the owner approves. See the [design](architecture.md#step-4-of-the-plan-the-setup-agent).
+
+**Decided by the owner:** if the project has problems, work must not start. A failing check blocks setup and waits for the owner, who fixes the project and retries, or drops the check with the separate `DropFailing` answer. The owner first chose to leave failing checks out, then reversed that after a concrete example of a lint error.
+
+**Also decided by the owner:** during setup every failing command comes to the owner, even one the agent called passing, so the agent's own mistakes need a `Reject`. Returning it to the agent first would let the agent drop the check from its own list. In a coding task, a check that passed before the agent and fails after it goes back to the agent, as built in Step 3.
+
+Choices made while building, not discussed with the owner: setup is a task kind rather than something registration starts, the draft is a committed `factory-setup.json`, approval can only accept or reject with a comment, a rejection grants its own attempt, and a project with no checks gets no coding task.
+
+Verified on 26 December 2026 on Windows with the stand-in. The build had zero warnings and errors. Without a database 52 tests passed and 132 were skipped. With disposable PostgreSQL the final run passed all 184, the seven setup tests included. One test is intermittent: a C# project check left its temporary copy behind in three of four full runs, the first of them before these changes. The verdicts were right and the cause is unknown. Linux was not run.
+
+**Live run on Windows, 26 December 2026.** With the owner's approval, Claude Code 2.1.327 on Haiku 5.5, subscription billing, set up a synthetic TypeScript project kept outside this repository. Its two tests passed and ESLint reported one unused constant. The local factory database took two migrations.
+
+One attempt finished in under a minute at an estimated 0.0083 USD, 136,304 input and 3,999 output tokens. Its only commit, `1e1fcfb`, added `factory-setup.json` with `npm ci`, `npm test` as passing and `npm run lint` as failing with the reason. It left the code alone, noted that the unused `tax` constant may be a real bug, and listed no type check because it did not run. The factory ran the commands on base `5612b95`, confirmed the failure, saved nothing and asked with a `Failing` question (task `01a2b2a0-4dd1-7c08-a9a6-33390d39f751`). The source repository did not change.
+
+With the owner's approval the unused line was then deleted and committed in that project, and the question answered `Retry`. No model ran. All three commands passed on `2b22818` and the factory asked with an `Approval` question. The prompt still showed the agent's notes from the first draft, which say lint fails.
+
+Fixed afterwards: when the factory checks a newer commit than the one the agent worked on, its notes and reasons are labelled as being about the older commit. The build had zero warnings and errors and the 16 factory task tests passed; the full suite was not run again.
+
+The owner then approved, and the project's second settings version holds `npm ci`, `npm test` and `npm run lint`. The question had been written before the label fix.
+
+With a new go-ahead, a coding task then asked for a `totalWithTax` function with a test. The factory passed all three approved commands on base `2b22818`, started one Haiku agent with no setup agent, and passed them again on its commit `164ca03`: one function and two tests. It took one attempt at an estimated 0.0031 USD, 102,316 input and 1,552 output tokens (task `01a2b2b6-92f2-7c0d-872c-4552ff6622f8`). The source repository did not change.
+
+That completes Step 4's live proof, on a small synthetic project with npm only.
 
 ## Next session
 
-Step 4 is the setup agent. Use a rebuilt controller to pick up the dispatcher fix. The proposed Unicode distance unit is code points, pending owner confirmation.
+Step 5, holdout tests. The proposed Unicode distance unit is code points, pending owner confirmation.

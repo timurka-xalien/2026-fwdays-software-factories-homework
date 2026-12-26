@@ -33,7 +33,8 @@ internal sealed class AgentRunEndedHandler(IProjectRegistry projects, IAgentRuns
         {
             case AgentRunState.Finished:
                 var current = await projects.GetCurrentAsync(task.ProjectId, cancellationToken);
-                if (current?.Settings.Source == null)
+                if (current?.Settings.Source is not { } source ||
+                    task.Kind == TaskKind.Code && source.Checks.Count == 0)
                 {
                     task.Ask(TaskQuestionKind.Project, TaskMessages.NoProject);
                     break;

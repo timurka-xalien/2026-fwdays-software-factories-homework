@@ -2,6 +2,8 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
+**Plan Step 4 · The setup agent.** A [setup task](#let-an-agent-draft-the-commands) drafts a new project's commands for your approval. One real agent run has stopped at a failing check, as intended.
+
 **Plan Step 3 · The full loop.** [Send a task over HTTP](#take-a-task-to-a-verified-commit) and the factory checks the unchanged project, has an agent do the work, judges the exact commit and sends a failure back to an agent. Claude completed [C#](docs/KBD-01-CSharp.md) and [Python](docs/KBD-01-Python.md) in one attempt each. The dispatcher now recovers the [missing receipt observed in Python](docs/KBD-01-Python.md#why-the-task-needed-recovery) automatically. The stand-in exercised automatic repair. The sections from [event delivery](#check-event-delivery) to [project verification](#check-project-verification) reproduce the earlier rehearsals.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
@@ -109,7 +111,7 @@ pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedNam
 | EventLog constraint fails at commit | The attempt remains incomplete and both event tables stay empty. A retry writes matching records. |
 | Handler fails to save a follow-up | That handler loses its receipt, effect and event together. The other handler's receipt survives. |
 | Both handlers commit but Outbox acknowledgement fails | A fresh dispatcher sees two receipts and leaves one verification request and one history entry. |
-| An older controller acknowledges a message after only one handler commits | The current controller finds the missing receipt and runs the remaining handler. The original handler's effect and the event history stay unchanged. |
+| An older controller acknowledges a message after only one handler commits | The remaining handler's delivery is still pending, so the current controller runs it. The original handler's effect and the event history stay unchanged. |
 | Two simultaneous deliveries, then a different message about the same attempt | Each handler runs once per message. The fixture's business constraint allows only one automatic request per attempt. |
 | Fifty events with an unknown version precede a supported event | The unsupported messages remain pending. The next page still runs. |
 | An update, deletion or truncation targets the EventLog | PostgreSQL rejects the statement. |
@@ -537,7 +539,7 @@ An unfinished run or a failed check goes to the next attempt, in the same clone,
 
 **This calls a paid model and lets it run any command with your user rights**, as [below](#give-an-agent-a-task). The API has no login and answers only this computer.
 
-Start the controller. It creates its database on first start. See [the database](#set-up-a-permanent-database). A current controller [recovers missing receipts](#check-event-delivery) even if an older controller acknowledged the event first.
+Start the controller. It creates its database on first start. See [the database](#set-up-a-permanent-database). A current controller [delivers each event to every handler](#check-event-delivery), even if an older controller acknowledged it first.
 
 ```powershell
 dotnet build Factory.slnx
@@ -582,6 +584,32 @@ Test the loop without a model or cost. The [stand-in](tests/Factory.ClaudeStandI
 ```powershell
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~FactoryTaskTests"
 ```
+
+## Let an agent draft the commands
+
+Register a new project with its repository only, then give it a `Setup` task. An agent finds the commands, the factory runs them on the unchanged project, and you approve them. [How setup works](docs/architecture.md#step-4-of-the-plan-the-setup-agent). This calls a paid model, as above.
+
+```powershell
+$project = Send-Factory projects @{ name = 'shop'; repository = 'D:/work/shop'; base = 'main' }
+$task = Send-Factory tasks @{ projectId = $project.projectId; kind = 'Setup' }   # text = notes for the agent, optional
+$details = Invoke-RestMethod "$api/tasks/$($task.taskId)"
+$details.question.prompt    # once stage is HumanReview: each command, whether it passed and what it printed
+Send-Factory "tasks/$($task.taskId)/answers" @{ questionId = $details.question.questionId; answer = 'Approve' }
+```
+
+If every command passes, the question is `Approval`. If the project fails one, it is `Failing`, nothing is saved and no coding task is accepted until you decide.
+
+| Question | Answer | What happens |
+| --- | --- | --- |
+| `Approval` | `Approve` | The commands become a new settings version. Coding tasks are accepted from now on |
+| `Failing` | `Retry` | After you have fixed the repository. The factory runs the same commands on the latest base, without an agent |
+| `Failing` | `DropFailing` | Saves only the commands that passed. Offered when at least one did |
+| Both | `Reject` with `comment` | The agent drafts again with your comment |
+| Both | `Stop` | Nothing is saved |
+
+Read the output under each passing check before approving. A command that runs no tests also passes. If no command can be a check, the question offers `Retry` with a comment, or `Stop`.
+
+The same stand-in tests cover this: the filter above includes them.
 
 ## Give an agent a task
 

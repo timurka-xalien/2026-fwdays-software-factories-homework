@@ -57,6 +57,9 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
             case TaskStage.InProgress:
                 await StartAttemptAsync(task, token);
                 break;
+            case TaskStage.Checks when task.Kind == TaskKind.Setup:
+                await CheckDraftAsync(task, token);
+                break;
             case TaskStage.Checks:
                 await CheckCommitAsync(task, token);
                 break;
@@ -67,14 +70,17 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
     private async Task CheckProjectAsync(FactoryTask task, CancellationToken token)
     {
         var current = await projects.GetCurrentAsync(task.ProjectId, token);
-        if (current?.Settings.Source is not { } source)
+        if (current?.Settings.Source is not { } source || task.Kind == TaskKind.Code && source.Checks.Count == 0)
         {
             await AskAsync(task.Id, TaskStage.ToDo, TaskQuestionKind.Project, TaskMessages.NoProject, token);
             return;
         }
 
+        // A setup task has no checks to try yet. This still proves that the repository and its base can be read.
+        var setup = task.Kind == TaskKind.Setup;
+        var commands = setup ? new CheckCommands(null, ["exit 0"], Timeout(source)) : Commands(source);
         var report = await commits.CheckAsync(new CommitCheckRequest(task.ProjectId, current.VersionId,
-            source.Repository, source.Base, Commands(source), task.DataDirectory), token);
+            source.Repository, source.Base, commands, task.DataDirectory), token);
         await ChangeAsync(task.Id, TaskStage.ToDo, locked =>
         {
             locked.BaselineEvidence = report.EvidencePath;
@@ -84,7 +90,8 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
                 locked.NextAttempt(locked.BaseSha, null);
             }
             else
-                locked.Ask(TaskQuestionKind.Baseline, TaskMessages.BaselineFailed(report));
+                locked.Ask(TaskQuestionKind.Baseline,
+                    setup ? SetupMessages.NoBase(report) : TaskMessages.BaselineFailed(report));
         }, token);
     }
 
@@ -97,7 +104,7 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
 
         // Current settings at every launch.
         var current = await projects.GetCurrentAsync(task.ProjectId, token);
-        if (current?.Settings.Source is not { } source)
+        if (current?.Settings.Source is not { } source || task.Kind == TaskKind.Code && source.Checks.Count == 0)
         {
             await AskAsync(task.Id, TaskStage.InProgress, TaskQuestionKind.Project, TaskMessages.NoProject, token);
             return;
@@ -115,13 +122,15 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
 
         var agent = current.Settings.Agent ?? new AgentSettings();
         var previous = task.Attempts.SingleOrDefault(a => a.Number == attempt.Number - 1);
+        var setup = task.Kind == TaskKind.Setup;
+        var assignment = TaskMessages.Assignment(setup ? SetupMessages.Brief(task) : task.Text, attempt, previous);
         try
         {
             await runs.StartAsync(new AgentRunRequest(attempt.Id, task.ProjectId, current.VersionId, agent.Name,
                 agent.Model,
                 current.Settings.Billing == BillingMode.Api ? AgentBilling.ApiKey : AgentBilling.Subscription,
-                TimeSpan.FromMinutes(agent.TimeLimitMinutes), source.Repository, task.BaseSha!, source.Setup,
-                TimeSpan.FromMinutes(source.CommandTimeoutMinutes), TaskMessages.Assignment(task, attempt, previous),
+                TimeSpan.FromMinutes(agent.TimeLimitMinutes), source.Repository, task.BaseSha!,
+                setup ? null : source.Setup, Timeout(source), assignment,
                 task.DataDirectory, task.Id, attempt.SinceSha), token);
         }
         catch (ArgumentException error)
@@ -156,8 +165,70 @@ internal sealed class TaskAdvance(WorkflowDbContext db, IProjectRegistry project
             }, token);
     }
 
+    // The draft runs on the project's own base, so whatever else the agent changed cannot make it pass. A project
+    // that fails one of its commands waits for the owner.
+    private async Task CheckDraftAsync(FactoryTask task, CancellationToken token)
+    {
+        var attempt = task.LatestAttempt!;
+        var versionId = attempt.VerificationVersionId!.Value;
+        var pinned = await projects.GetVersionAsync(task.ProjectId, versionId, token);
+        var source = pinned?.Settings.Source
+            ?? throw new InvalidOperationException("The recorded settings have no repository.");
+        var run = await runs.GetAsync(attempt.Id, token)
+            ?? throw new InvalidOperationException("The attempt has no run.");
+
+        var (draft, problem) = await SetupDraft.ReadAsync(run.CandidateRepository, attempt.CommitSha!, token);
+        if (draft == null)
+        {
+            await ChangeAsync(task.Id, TaskStage.Checks, locked =>
+            {
+                var judged = locked.LatestAttempt!;
+                judged.Verdict = Verdict.Failed;
+                judged.VerdictReason = "DraftUnusable";
+                locked.NextAttempt(judged.CommitSha!, SetupMessages.Unusable(problem!));
+            }, token);
+            return;
+        }
+
+        // The latest base, so that a fix the owner made since the last check counts.
+        var report = await commits.CheckAsync(new CommitCheckRequest(task.ProjectId, versionId, source.Repository,
+            source.Base, new CheckCommands(draft.Setup, [.. draft.Commands()], Timeout(source)) { RunAll = true },
+            task.DataDirectory), token);
+
+        var results = (report.Result.Steps ?? []).Skip(draft.Setup == null ? 0 : 1).ToList();
+        var passing = results.Where(r => r.Succeeded).Select(r => r.Command).ToList();
+        await ChangeAsync(task.Id, TaskStage.Checks, locked =>
+        {
+            var judged = locked.LatestAttempt!;
+            judged.Verdict = report.Result.Verdict;
+            judged.VerdictReason = report.Result.Reason;
+            judged.CheckEvidence = report.EvidencePath;
+            // Every failure goes to the owner. An agent told of one could make it pass by leaving the check out.
+            if (report.Result.Verdict == Verdict.Inconclusive && report.Result.Reason != "NoChecks")
+                locked.Ask(TaskQuestionKind.Check, $"The drafted commands could not be run ({report.Result.Reason}). " +
+                    $"Evidence: {report.EvidencePath}. Retry, or stop the task?");
+            else if (report.Result.Verdict == Verdict.Inconclusive)
+                locked.Ask(TaskQuestionKind.Setup, SetupMessages.NothingToCheck(draft, report, locked.BaseSha!));
+            else
+            {
+                var passed = report.Result.Verdict == Verdict.Passed;
+                locked.Draft = (draft with
+                {
+                    Checks = passing,
+                    Failing = draft.Failing?.Where(f => !passing.Contains(f.Command)).ToList()
+                }).ToJson();
+                locked.Ask(passed ? TaskQuestionKind.Approval : TaskQuestionKind.Failing,
+                    passed ? SetupMessages.Proposal(report, draft, locked.BaseSha!)
+                        : SetupMessages.Failing(report, draft, locked.BaseSha!, passing.Count > 0));
+                locked.Stage = TaskStage.HumanReview;
+            }
+        }, token);
+    }
+
     private static CheckCommands Commands(ProjectSource source)
-        => new(source.Setup, source.Checks, TimeSpan.FromMinutes(source.CommandTimeoutMinutes));
+        => new(source.Setup, source.Checks, Timeout(source));
+
+    private static TimeSpan Timeout(ProjectSource source) => TimeSpan.FromMinutes(source.CommandTimeoutMinutes);
 
     private Task<bool> AskAsync(Guid taskId, TaskStage stage, TaskQuestionKind kind, string prompt,
         CancellationToken token)

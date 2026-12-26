@@ -36,6 +36,7 @@ public sealed record AgentSettings(string Name = "claude-code", string? Model = 
 
 // Where a project lives and how to judge a commit of it. Required by, and only used with, ProjectCommandsV1.
 // Setup and checks run through the system shell, so they can use any technology.
+// A project with no checks is not set up yet: a setup task drafts them and the owner approves.
 public sealed record ProjectSource(string Repository, string Base, string? Setup, IReadOnlyList<string> Checks,
     int CommandTimeoutMinutes = 30)
 {

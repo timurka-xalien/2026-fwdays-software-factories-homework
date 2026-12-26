@@ -63,7 +63,7 @@ internal static class ProjectCli
         string? revision, string data)
     {
         var project = await projects.GetCurrentAsync(projectId);
-        if (project?.Settings.Source is not { } source)
+        if (project?.Settings.Source is not { Checks.Count: > 0 } source)
             return Refuse("No active project with commands has this ID.");
 
         var report = await check.CheckAsync(new CommitCheckRequest(projectId, project.VersionId, source.Repository,

@@ -27,7 +27,12 @@ public sealed record CheckObservation(string Case, Verdict Verdict, string Reaso
     byte[] Expected, byte[]? Actual = null, int? ExitCode = null);
 
 // The setup and checks of one project settings version. The limit applies to each command.
-public sealed record CheckCommands(string? Setup, IReadOnlyList<string> Checks, TimeSpan CommandTimeout);
+public sealed record CheckCommands(string? Setup, IReadOnlyList<string> Checks, TimeSpan CommandTimeout)
+{
+    // Run every check even after one has failed, so that a person can see all of them at once.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RunAll { get; init; }
+}
 
 // Judges any commit of a repository outside a task, such as the unchanged base of a project.
 // It writes evidence files under DataDirectory. It records no task report and publishes no event.

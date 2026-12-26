@@ -362,6 +362,10 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("data_directory");
 
+                    b.Property<string>("Draft")
+                        .HasColumnType("text")
+                        .HasColumnName("draft");
+
                     b.Property<int>("GrantedAttempts")
                         .HasColumnType("integer")
                         .HasColumnName("granted_attempts");
@@ -436,6 +440,10 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<string>("CheckEvidence")
+                        .HasColumnType("text")
+                        .HasColumnName("check_evidence");
 
                     b.Property<string>("CheckFailure")
                         .HasColumnType("text")
@@ -520,6 +528,10 @@ namespace Factory.Module.Workflow.Persistence.Migrations
                     b.Property<DateTimeOffset?>("AnsweredAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("answered_at");
+
+                    b.Property<string>("Comment")
+                        .HasColumnType("text")
+                        .HasColumnName("comment");
 
                     b.Property<string>("Kind")
                         .IsRequired()

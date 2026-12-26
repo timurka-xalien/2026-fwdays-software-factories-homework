@@ -5,6 +5,7 @@ using System.Text.Json;
 // Behaves like Claude Code in print mode, without a model. The task on standard input is a script with one
 // step per line, and each step is reported as a tool call, its result included. A step starting with "first:"
 // runs only on a task's first attempt, one starting with "retry:" only when the factory tells of an earlier one.
+// A setup task's assignment starts with the factory's own brief, so its script is the owner's notes.
 internal static class ScriptedAgent
 {
     public static async Task<int> RunAsync(string[] args)
@@ -29,8 +30,10 @@ internal static class ScriptedAgent
         var retry = sections.Length > 1;
         await Console.Error.WriteLineAsync("assignment " + JsonSerializer.Serialize(assignment));
 
+        var script = sections[0].Split("## Notes from the owner") is [_, var notes] ? notes : sections[0];
+
         var turns = 0;
-        foreach (var written in sections[0].Split('\n'))
+        foreach (var written in script.Split('\n'))
         {
             var line = written.Trim();
             if (line.StartsWith(retry ? "retry:" : "first:", StringComparison.Ordinal))

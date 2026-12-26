@@ -36,7 +36,6 @@ public class ValidationTests
             valid with { Repository = "relative/folder" },
             valid with { Repository = "https://token@example.invalid/shop" },
             valid with { Base = " " },
-            valid with { Checks = [] },
             valid with { Checks = ["npm test", ""] },
             valid with { Checks = ["npm run lint\nnpm test"] },
             valid with { Setup = " " },

@@ -124,6 +124,7 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
         task.Property(x => x.BaseSha).HasColumnName("base_sha");
         task.Property(x => x.BaselineEvidence).HasColumnName("baseline_evidence");
         task.Property(x => x.GrantedAttempts).HasColumnName("granted_attempts");
+        task.Property(x => x.Draft).HasColumnName("draft");
 
         var attempt = modelBuilder.Entity<TaskAttempt>();
         attempt.ToTable("agent_attempts");
@@ -143,6 +144,7 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
         attempt.Property(x => x.CheckerVersion).HasColumnName("checker_version");
         attempt.Property(x => x.Verdict).HasColumnName("verdict").HasConversion<string>();
         attempt.Property(x => x.VerdictReason).HasColumnName("verdict_reason");
+        attempt.Property(x => x.CheckEvidence).HasColumnName("check_evidence");
         attempt.HasIndex(x => new { x.TaskId, x.Number }).IsUnique();
         task.HasMany(x => x.Attempts).WithOne().HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Restrict);
 
@@ -155,6 +157,7 @@ internal sealed class WorkflowDbContext(DbContextOptions<WorkflowDbContext> opti
         question.Property(x => x.Kind).HasColumnName("kind").HasConversion<string>();
         question.Property(x => x.Prompt).HasColumnName("prompt");
         question.Property(x => x.Answer).HasColumnName("answer").HasConversion<string>();
+        question.Property(x => x.Comment).HasColumnName("comment");
         question.Property(x => x.AnswerVersionId).HasColumnName("answer_version_id");
         question.Property(x => x.AnsweredAt).HasColumnName("answered_at");
         question.HasIndex(x => new { x.TaskId, x.Sequence }).IsUnique();

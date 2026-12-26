@@ -10,8 +10,8 @@ internal static class TaskApi
 {
     private static readonly JsonSerializerOptions Json = ProjectSettingsFile.Json;
 
-    private sealed record NewTask(Guid ProjectId, string Text, TaskKind Kind = TaskKind.Code);
-    private sealed record NewAnswer(Guid QuestionId, TaskAnswer Answer);
+    private sealed record NewTask(Guid ProjectId, string? Text = null, TaskKind Kind = TaskKind.Code);
+    private sealed record NewAnswer(Guid QuestionId, TaskAnswer Answer, string? Comment = null);
 
     public static void Map(WebApplication app, string dataDirectory)
     {
@@ -40,7 +40,7 @@ internal static class TaskApi
             await HandleAsync(async () =>
             {
                 var task = await ReadAsync<NewTask>(request, token);
-                var id = await tasks.CreateAsync(task.ProjectId, task.Kind, task.Text, dataDirectory, token);
+                var id = await tasks.CreateAsync(task.ProjectId, task.Kind, task.Text ?? "", dataDirectory, token);
                 return Results.Json(new { taskId = id }, Json, statusCode: StatusCodes.Status201Created);
             }));
 
@@ -55,7 +55,8 @@ internal static class TaskApi
                 await HandleAsync(async () =>
                 {
                     var answer = await ReadAsync<NewAnswer>(request, token);
-                    var result = await tasks.AnswerAsync(taskId, answer.QuestionId, answer.Answer, token);
+                    var result = await tasks.AnswerAsync(taskId, answer.QuestionId, answer.Answer, answer.Comment,
+                        token);
                     return Results.Json(new { result }, Json, statusCode: result switch
                     {
                         AnswerResult.Applied => StatusCodes.Status200OK,

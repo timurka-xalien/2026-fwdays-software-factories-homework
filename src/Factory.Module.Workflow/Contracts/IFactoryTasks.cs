@@ -4,7 +4,8 @@ namespace Factory.Module.Workflow.Contracts;
 // the work, the factory judges the exact commit, and a failure goes back to an agent until a limit is reached.
 public interface IFactoryTasks
 {
-    // The project must have a repository and check commands. The data directory holds clones, logs and evidence.
+    // A coding task needs a repository and check commands, and a text. A setup task needs a repository, drafts the
+    // commands and takes its text as optional notes. The data directory holds clones, logs and evidence.
     Task<Guid> CreateAsync(Guid projectId, TaskKind kind, string text, string dataDirectory,
         CancellationToken token = default);
 
@@ -12,7 +13,8 @@ public interface IFactoryTasks
 
     Task<IReadOnlyList<TaskSummary>> ListAsync(CancellationToken token = default);
 
-    Task<AnswerResult> AnswerAsync(Guid taskId, Guid questionId, TaskAnswer answer,
+    // A comment goes to the next attempt. Rejecting a draft needs one.
+    Task<AnswerResult> AnswerAsync(Guid taskId, Guid questionId, TaskAnswer answer, string? comment = null,
         CancellationToken token = default);
 
     // Stops the task and any agent working on it. False when the task is unknown, done or already cancelled.
@@ -23,18 +25,23 @@ public interface IFactoryTasks
     Task AdvanceAsync(CancellationToken token = default);
 }
 
-public enum TaskKind { Code }
+// Setup drafts a project's commands. Its result is a new version of the settings, not a change to the project.
+public enum TaskKind { Code, Setup }
 
 // The columns of the board. The AI and human reviews come with later steps of the plan.
 public enum TaskStage { ToDo, InProgress, Checks, AiReview, HumanReview, Done }
 
 public enum TaskState { Active, WaitingForHuman, Cancelled }
 
-public enum TaskAnswer { Retry, Stop }
+// An Approval question takes Approve or Reject. A Failing one takes Retry, Reject or DropFailing, which saves only
+// the commands that passed. Every other question takes Retry. Stop answers any of them.
+public enum TaskAnswer { Retry, Stop, Approve, Reject, DropFailing }
 
 // Why a task waits. Baseline: the checks fail before any work. Check: a commit could not be judged.
 // Run: an attempt cannot start or was stopped. Project: the project's settings cannot be used.
-public enum TaskQuestionKind { Baseline, AttemptLimit, Check, Run, Project }
+// Approval: drafted commands all pass and wait for the owner. Failing: the project does not pass one of them.
+// Setup: the agent found no command that could be a check.
+public enum TaskQuestionKind { Baseline, AttemptLimit, Check, Run, Project, Approval, Setup, Failing }
 
 public sealed record TaskSummary(Guid TaskId, Guid ProjectId, TaskKind Kind, string Title, TaskStage Stage,
     TaskState State, DateTimeOffset CreatedAt);

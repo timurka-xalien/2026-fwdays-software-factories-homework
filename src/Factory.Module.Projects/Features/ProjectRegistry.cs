@@ -130,11 +130,11 @@ internal sealed class ProjectRegistry(ProjectsDbContext db) : IProjectRegistry
             throw new ArgumentException("Remove the credentials from the repository URL.", nameof(source));
         ArgumentException.ThrowIfNullOrWhiteSpace(source.Base);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(source.CommandTimeoutMinutes);
-        // Without a check every commit would pass. cmd.exe runs only the first line of a multi-line command.
-        if (source.Checks is not { Count: > 0 } || !source.Checks.All(IsOneLine) ||
+        // No checks yet means the project is not set up. It gets no coding task and no commit of it can pass.
+        // cmd.exe runs only the first line of a multi-line command.
+        if (source.Checks is null || !source.Checks.All(IsOneLine) ||
             source.Setup != null && !IsOneLine(source.Setup))
-            throw new ArgumentException("Give at least one check. Each command must be one non-empty line.",
-                nameof(source));
+            throw new ArgumentException("Each command must be one non-empty line.", nameof(source));
     }
 
     private static bool IsOneLine(string? command)
