@@ -186,6 +186,44 @@ public class FactoryTaskTests : PostgresScenario
     }
 
     [PostgresFact]
+    public async Task A_check_acknowledged_by_the_old_controller_finishes_without_another_agent_run()
+    {
+        // Recreate the two durable writes of the old controller before the worker can poll.
+        // It knew the rehearsal handler, but not workflow.task-checked.
+        await ExecuteAsync("""
+            CREATE FUNCTION acknowledge_old_check() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                NEW.dispatched_at := now();
+                INSERT INTO infrastructure.inbox (message_id, handler_id, task_id, attempt_id, processed_at)
+                VALUES (NEW.message_id, 'workflow.candidate-checked', NEW.task_id, NEW.attempt_id, now());
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER old_controller BEFORE INSERT ON infrastructure.outbox
+                FOR EACH ROW WHEN (NEW.event_type = 'CandidateChecked')
+                EXECUTE FUNCTION acknowledge_old_check();
+            """);
+
+        var project = await ProjectAsync();
+        var taskId = await TaskAsync(project, "write a.txt x\ncommit a");
+        var task = await WaitAsync(taskId, t => t.Stage == TaskStage.Done);
+
+        var attempt = Assert.Single(task.Attempts);
+        Assert.Equal("Passed", attempt.Verdict);
+        Assert.Equal(attempt.CommitSha, task.CommitSha);
+        Assert.True(File.Exists(attempt.EvidencePath));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM execution.agent_runs"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM verification.reports"));
+        Assert.Equal(1, await CountAsync("""
+            SELECT count(*) FROM infrastructure.event_log WHERE event_type = 'CandidateChecked'
+            """));
+        Assert.Equal(2, await CountAsync("""
+            SELECT count(*) FROM infrastructure.inbox i JOIN infrastructure.outbox o USING (message_id)
+            WHERE o.event_type = 'CandidateChecked' AND o.dispatched_at IS NOT NULL
+              AND i.handler_id IN ('workflow.candidate-checked', 'workflow.task-checked')
+            """));
+    }
+
+    [PostgresFact]
     public async Task A_task_carries_on_after_the_controller_restarts()
     {
         var project = await ProjectAsync();

@@ -39,6 +39,13 @@ public class MigrationOwnershipTests
         var script = context.GetService<IMigrator>().GenerateScript();
         Assert.Contains($"CREATE TABLE IF NOT EXISTS {schema}.migration_history", script);
 
+        foreach (var name in new[] { "outbox_routes", "outbox_deliveries" })
+        {
+            Assert.Equal(schema == "infrastructure",
+                model.GetRelationalModel().FindTable(name, "infrastructure") != null);
+            Assert.Equal(schema == "infrastructure", script.Contains($"CREATE TABLE infrastructure.{name} "));
+        }
+
         foreach (var name in new[] { "inbox", "outbox", "event_log" })
         {
             var table = model.GetRelationalModel().FindTable(name, "infrastructure");

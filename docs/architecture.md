@@ -434,7 +434,11 @@ The [writer](../src/Factory.Infrastructure/Messaging/EventWriter.cs) uses a modu
 
 The [dispatcher](../src/Factory.Infrastructure/Messaging/OutboxDispatcher.cs) scans committed pending events by occurrence time and ID in pages of 50. It matches all three contract fields. Each [subscription](../src/Factory.Infrastructure/Messaging/EventHandling.cs) has a stable handler ID and a fresh scope. It inserts the receipt with `ON CONFLICT DO NOTHING` before invoking the handler. Competing inserts for the same key wait for the first transaction. A rollback releases the claim. A commit suppresses the other invocation. The handler uses the supplied context for its writes and any follow-up events. The subscription saves and commits them with the receipt.
 
-The dispatcher marks a message delivered only after all registered handlers succeed or already have receipts. A failed handler leaves the message pending while other handlers can commit. A missing route also leaves it pending. The [worker](../src/Factory.Api/OutboxWorker.cs) retries after two seconds. There is no quarantine, backoff or strict ordering guarantee. Keep handler IDs stable across deployments. A renamed ID looks like a new subscriber to pending messages.
+The [worker](../src/Factory.Api/OutboxWorker.cs) retries after two seconds. It polls messages with no dispatch timestamp, including those with no known route. It also checks acknowledged messages for missing receipts under the currently registered source, type, version and handler IDs. An unrelated or retired handler's receipt cannot satisfy a current handler. A failed handler can retry even if another controller has already set the timestamp.
+
+For example, the [Python run](KBD-01-Python.md#why-the-task-needed-recovery) had a receipt for `workflow.candidate-checked` but lacked `workflow.task-checked`. The current controller can deliver the original event again. The existing receipt suppresses the first handler. The second checks the report, commit and evidence before advancing the task. This preserves the first acknowledgement time, event identity and history.
+
+**Deployment implications.** Keep handler IDs stable. A new or renamed handler will receive retained outbox messages for its contract, including previously acknowledged ones. Use a new contract version for a different meaning. The query compares receipts against retained messages on each poll, so the cost grows with retained history. There is no quarantine, backoff or strict ordering guarantee.
 
 The [rehearsal](../README.md#check-event-delivery) forces the database failures below and rebuilds the service provider between polls. It simulates a lost acknowledgement with a database constraint. The [Step 7 rehearsal](../README.md#check-mock-execution) also kills a controller at a quota checkpoint and recovers it in a different process. A committed database receipt cannot guarantee a single external CLI launch or remote PR creation.
 
@@ -539,7 +543,7 @@ A task asks when the checks fail on the unchanged project, the attempts are used
 What remains open:
 
 - A passing verdict covers only the project's commands, run on the tests in the agent's commit.
-- A finished commit is not merged, so the next task starts from the source's base without it.
+- A finished commit is stored separately, so the next task starts from the source's base without it. [Step 7.5](plan.md#task-merges-and-delivery) will let dependent tasks start from the integrated result.
 - An exhausted subscription looks like a failed run. It uses up the attempts and then asks.
 - Project settings cannot be changed over HTTP. A wrong command means registering the project again.
 

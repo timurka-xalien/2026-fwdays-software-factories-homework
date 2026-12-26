@@ -62,7 +62,8 @@ ORDER BY 1;
             $expected += 'verification.reports'
         }
         if ($module -eq 'Infrastructure') {
-            $expected += 'infrastructure.inbox', 'infrastructure.outbox', 'infrastructure.event_log'
+            $expected += 'infrastructure.inbox', 'infrastructure.outbox', 'infrastructure.event_log',
+                'infrastructure.outbox_routes', 'infrastructure.outbox_deliveries'
         }
         $tables = @(Get-FactoryTables)
         if (Compare-Object $expected $tables) {

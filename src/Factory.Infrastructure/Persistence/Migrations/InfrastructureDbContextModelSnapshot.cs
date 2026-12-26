@@ -110,6 +110,33 @@ namespace Factory.Infrastructure.Persistence.Migrations
                     b.ToTable("inbox", "infrastructure");
                 });
 
+            modelBuilder.Entity("Factory.Infrastructure.Persistence.OutboxDelivery", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<string>("HandlerId")
+                        .HasColumnType("text")
+                        .HasColumnName("handler_id");
+
+                    b.Property<DateTimeOffset?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.HasKey("MessageId", "HandlerId");
+
+                    b.HasIndex("OccurredAt", "MessageId", "HandlerId")
+                        .HasDatabaseName("ix_outbox_deliveries_pending")
+                        .HasFilter("delivered_at IS NULL");
+
+                    b.ToTable("outbox_deliveries", "infrastructure");
+                });
+
             modelBuilder.Entity("Factory.Infrastructure.Persistence.OutboxMessage", b =>
                 {
                     b.Property<Guid>("MessageId")
@@ -173,6 +200,40 @@ namespace Factory.Infrastructure.Persistence.Migrations
                         .HasFilter("dispatched_at IS NULL");
 
                     b.ToTable("outbox", "infrastructure");
+                });
+
+            modelBuilder.Entity("Factory.Infrastructure.Persistence.OutboxRoute", b =>
+                {
+                    b.Property<string>("SourceModule")
+                        .HasColumnType("text")
+                        .HasColumnName("source_module");
+
+                    b.Property<string>("EventType")
+                        .HasColumnType("text")
+                        .HasColumnName("event_type");
+
+                    b.Property<int>("EventVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("event_version");
+
+                    b.Property<string>("HandlerId")
+                        .HasColumnType("text")
+                        .HasColumnName("handler_id");
+
+                    b.HasKey("SourceModule", "EventType", "EventVersion", "HandlerId");
+
+                    b.ToTable("outbox_routes", "infrastructure");
+                });
+
+            modelBuilder.Entity("Factory.Infrastructure.Persistence.OutboxDelivery", b =>
+                {
+                    b.HasOne("Factory.Infrastructure.Persistence.OutboxMessage", "Message")
+                        .WithMany()
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Message");
                 });
 #pragma warning restore 612, 618
         }

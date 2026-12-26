@@ -1,6 +1,6 @@
 # Plan to finish the factory
 
-**Rewritten on 25 December 2026 after the owner changed the priorities.** The [owner's direction](#the-owners-direction) is decided. [Where agents and checks run](#where-agents-and-checks-run) is decided too. The steps and other recommendations are proposals until the owner confirms them. The earlier plan, which put the homework first, is in Git at `11c0db7`.
+**Rewritten on 25 December 2026 after the owner changed the priorities.** The owner has confirmed the [direction](#the-owners-direction), [where agents and checks run](#where-agents-and-checks-run) and [how tasks merge](#task-merges-and-delivery). Other recommendations remain proposals until confirmed. The earlier plan, which put the homework first, is in Git at `11c0db7`.
 
 ## The owner's direction
 
@@ -56,7 +56,7 @@ A third of the factory's code (1,395 of 4,181 lines, without migrations) launche
 | Checks | The factory runs the project's commands and the holdout tests. A failure goes back to the agent |
 | AI review | A model from another provider reviews the commit. Blocking comments go back to the author |
 | Human review | Only for tasks that [need you](#when-a-person-must-review) |
-| Done | The commit joins the project's shared branch |
+| Done | The controller has [merged the task](#task-merges-and-delivery) into the integration branch. Dependent tasks can now use it |
 
 A task can stop at any stage to ask you a question.
 
@@ -93,7 +93,7 @@ Each step ends with something you can use. **Go-ahead** means the step calls a p
 | --- | --- | --- |
 | 1 · Any project · **done** 25 December 2026 | Register a repository with its setup and check commands, and run them on a chosen commit | The same code judges a C#, a TypeScript and a Python sample. A broken test fails in each. [How to reproduce](../README.md#check-a-projects-own-commands) |
 | 2 · Real agent · go-ahead · **done**, real model proven on Windows | Run Claude Code on a written task, follow its output, stop it on request or at a time limit, and record its cost | A one-file change arrives as a commit. Stop ends a running agent |
-| 3 · Full loop · go-ahead · **built** 26 December 2026, real model not yet run | Take a task from text to a verified commit, with automatic repair, through a small HTTP API. Tasks have a kind and the stages above from the start | The converter is built in C#, then from the same request in a second language |
+| 3 · Full loop · **done** 26 December 2026 | Take a task from text to a verified commit through the HTTP API. The stand-in also exercised automatic repair | Claude built KBD-01 in [C#](KBD-01-CSharp.md) and [Python](KBD-01-Python.md) in one attempt each. The [missed delivery](KBD-01-Python.md#why-the-task-needed-recovery) found in Python is now covered by an [automatic recovery test](../README.md#check-event-delivery) |
 
 Step 3 is the first milestone. From there on, every change to the factory can be tried on real work.
 
@@ -107,12 +107,13 @@ Until Step 4, we write each project's setup and check commands by hand.
 | 5 · Holdout tests | Judge a commit with tests the agent never sees. A failure tells the agent which requirement broke, not the test | Code that special-cases the visible examples passes them and fails the holdout |
 | 6 · Second provider · go-ahead | Run Codex as well as Claude Code, with the same task, limits and checks | The etalon passes with either one as the author |
 | 7 · Review by the other provider · go-ahead | Send each result to a model from the other provider, return its comments to the author, and repeat until it accepts or the round limit is reached. See [review](#review-by-another-provider) | It catches a planted change that passes every test but does something nobody asked for. A disagreement that never ends reaches you |
+| 7.5 · Automatic internal merges · **agreed** | Merge eligible tasks locally into the [integration branch](#task-merges-and-delivery) before dependent tasks start | A second task builds on the first task's change. A rejected change leaves the branch untouched. No push or PR occurs |
 
 ### Stage 3 · Control panel
 
 | Step | Afterwards the factory can | Proof |
 | --- | --- | --- |
-| 8 · Control panel | Show a board with the task stages, and let you add projects, write tasks, answer questions, watch and stop agents, and read the diff, checks, review comments and cost | You take the converter from request to approval without a terminal |
+| 8 · Control panel | Show task stages and merge status, and let you add projects, write tasks, answer questions, watch and stop agents, and read the diff, checks, review comments and cost | You take the converter from request to approval without a terminal |
 
 ### Stage 4 · Whole projects from a description
 
@@ -120,15 +121,15 @@ Until Step 4, we write each project's setup and check commands by hand.
 | --- | --- | --- |
 | 9 · Classification | Pick a model and reasoning level for each task, and decide which tasks need your review | A simple and a hard task get different models. A harmless-looking task that changes a login is sent to you |
 | 10 · Planning · go-ahead | Turn a description into a reviewed specification and task list. See [planning a new project](#planning-a-new-project) | You reject one plan with a comment and approve the next. No coding starts before that |
-| 11 · Building the plan · go-ahead | Create the tasks from the approved list, run them in order, give each agent only its part of the specification, and check the whole at the end | A small web application is built from one description |
+| 11 · Building the plan · go-ahead | Create tasks from the approved list, start each after its dependencies have merged, give each agent only its part of the specification, and check the whole at the end | A small web application is built from one description |
 
 ### Stage 5 · Daily use
 
 | Step | Afterwards the factory can | Proof |
 | --- | --- | --- |
 | 12 · Production container | Run in Docker with one Linux user per task and keep its data on the persistent volume | An agent is refused when it opens a holdout test and another task's folder. Work continues after the container is replaced |
-| 13 · Delivery · go-ahead | Push the shared branch, keep one PR per top-level request, and merge after your approval of that exact commit | A PR on a real repository of yours |
-| 14 · Several at once | Run independent tasks in parallel up to a limit, wait or switch provider when a subscription runs out, and notify you when it needs you | Three tasks run while a fourth waits its turn |
+| 13 · Delivery · go-ahead | Push the [integration branch](#task-merges-and-delivery), keep one external PR per top-level request, and merge into the target branch only after you approve the exact final commit | Several internal tasks produce one PR in your repository. A new commit requires fresh approval |
+| 14 · Several at once | Run independent tasks in parallel up to a limit, queue their merges, handle conflicts, wait or switch provider when a subscription runs out, and notify you when needed | Three tasks run while a fourth waits. A task whose base changed passes checks again before merging |
 
 **New projects are ready when** the etalon passes in three languages, Step 11's application is built, and the production factory has built one real internal tool for your team without anyone touching its code or database by hand.
 
@@ -183,9 +184,25 @@ Three protections are not rare cases, so they stay: limits on time and attempts,
 | Rounds between author and reviewer | 7 | 3, then you decide |
 | Whether "create the tasks" uses a model | 11 | [No](#planning-a-new-project), ordinary code |
 | Whether Jira calls the factory or the factory asks Jira | 16 | The factory asks every minute or so. A webhook needs an address that Jira can reach from outside |
-| Who pushes and opens the PR | 13 | The controller. This changes the agreed workflow, where the agent does it |
+| How tasks merge | 7.5 | **Decided:** automatic local integration and [one external PR per top-level request](#task-merges-and-delivery) in Step 13 |
+| Who pushes and opens the external PR | 13 | We propose that the controller handle publication as well as merging |
 
 The earlier question of what a crash means is answered by the new priorities: a crash is a failed check.
+
+## Task merges and delivery
+
+**Agreed on 26 December 2026.** A top-level request is the work you submit, such as building a new expense tracker or implementing an issue in an existing repository. The architect can split it into many internal tasks. They share one integration branch and produce one external PR.
+
+| Project | Integration branch | Example |
+| --- | --- | --- |
+| New project with its own repository | `factory/work-in-progress` | The skeleton, database and API tasks all contribute to `factory/work-in-progress` |
+| Existing repository shared with other developers | `factory/<feature-name>` or `factory/<task-id>` per top-level request | `factory/export-reports` or `factory/TEAM-123` |
+
+**Step 7.5 · Local integration.** Each agent commits in its own task clone. Only the controller advances the integration branch. It does so automatically once the combined result passes project checks, holdouts, AI review and any required human review. Step 9 adds risk-based selection for human review.
+
+If the branch advances during the task, prepare a candidate against the new tip. Send conflicts back to an agent for resolution. Check and review the resulting SHA again before advancing the branch. A failed check or missing approval leaves the branch unchanged. Dependent tasks start from the integrated result. Step 14 adds a merge queue for parallel work.
+
+**Step 13 · External delivery.** With permission to publish, push the integration branch and update the same PR for the entire request. Run final checks on the combined work. The controller may merge into the target branch only after you approve the exact final SHA. A changed SHA needs fresh checks and approval. Internal merges grant no permission to push, merge the external PR or release.
 
 ## Planning a new project
 
@@ -279,7 +296,7 @@ What this means for the steps:
 - **The agent keeps running when the controller restarts (decided by the owner on 25 December 2026).** The new controller verifies the process, reads the output it missed and goes on following it. A time limit that ran out meanwhile is enforced then. Step 2 needs this on Windows and Linux.
 - **The agent may run any command (decided by the owner on 25 December 2026).** On Windows it can therefore read your files and use your saved Git access. Your personal MCP servers and hooks are not loaded into it. In production the task's Linux user is the limit.
 
-- **A clone for each task (decided by the owner on 25 December 2026).** This replaces the linked worktrees agreed earlier. To commit in one, the agent needs write access to the main repository's `.git` folder. A clone keeps everything inside the work folder and works the same on Windows. On the same drive it can hard-link the history instead of copying it. Clones come from a repository that holds only the shared branch, and unmerged results are kept where only the factory can read them.
+- **A clone for each task (decided by the owner on 25 December 2026).** This replaces the linked worktrees agreed earlier. To commit in one, the agent needs write access to the main repository's `.git` folder. A clone keeps everything inside the work folder and works the same on Windows. On the same drive it can hard-link the history instead of copying it. From Step 7.5 each clone starts from the request's [integration branch](#task-merges-and-delivery). The factory keeps other tasks' unmerged results private.
 - **Checks use a different user from the agent.** Otherwise holdout tests would become readable while they run.
 - **The factory's API needs a login in production.** The agent shares the container's network, so without a login it could approve its own work.
 - **The image limits the technologies.** A project that needs a system package means extending the image. Projects whose tests need their own database or Docker need a separate solution, which we design when the first such project appears.

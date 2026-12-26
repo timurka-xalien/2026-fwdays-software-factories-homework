@@ -1,10 +1,12 @@
 # Implementation handoff
 
-**Next: prove Step 3** of the [plan](plan.md#steps) on a real model, with the owner's go-ahead. The [loop](memory.md#plan-step-3--the-full-loop--26-december-2026) is built and tested with the stand-in. The [runner](memory.md#plan-step-2--real-agent--25-december-2026) is proven on a real model on Windows. The owner chose a database on the installed PostgreSQL. The controller [creates and migrates](memory.md#plan-step-3--database--25-december-2026) it on start. The owner [changed the priorities](memory.md#direction-set-by-the-owner--25-december-2026) on 25 December 2026: the factory comes first, for any technology, and the homework last. Steps 1 to 9o below are the log of work before the plan was rewritten. The plan starts its own numbering at 1.
+**Next · Step 4, the setup agent.** Claude completed [C#](KBD-01-CSharp.md) and [Python](KBD-01-Python.md) in one attempt each. We fixed the [missed delivery](KBD-01-Python.md#why-the-task-needed-recovery) after the Python run. Start a rebuilt controller to use the fix. The [regression test](../README.md#check-event-delivery) needs no model. The Unicode distance rule remains open. The next live run needs the owner’s go-ahead. The controller [creates and migrates](memory.md#plan-step-3--database--25-december-2026) the database on the installed PostgreSQL. The [current plan](plan.md#steps) starts at 1. Steps 1 to 9o below document the earlier work.
 
 The proof runs showed that the owner's `CLAUDE.md` is loaded and that the agent is offered tools such as `SendMessage` and `RemoteTrigger`. The owner decided to leave both as they are. The owner also [rejected checkers written for one project](memory.md#direction-set-by-the-owner--25-december-2026).
 
 Work in the Git root of `2026-fwdays-software-factories-homework` on `homework`. The workspace may open one directory above it. The original course example was moved to [`.example/`](../.example/README.md) in `acfee7e`. Leave the teaching example, `review/` and `.github/` intact.
+
+**Roadmap update · 26 December 2026.** [Step 7.5](plan.md#task-merges-and-delivery) will add automatic local merges before the control panel. Step 13 will deliver one external PR per top-level request. Step 3 still saves verified commits separately.
 
 ## How to work together
 
@@ -208,7 +210,7 @@ The [plan](plan.md#steps) replaces this sequence from Step 9 on. The table stays
 | [Recovery](run-history.md#agreed-recovery-of-candidate-commits) | An interrupted attempt can yield a valid commit. Check that SHA first. Authorized retries keep uncommitted edits in place. The simplicity costs us an automatic backup if later edits overwrite them. |
 | [Live settings and immutable history](run-history.md#configuration-history) | Apply changes at each decision and retain enough information to explain an earlier outcome even after settings change again. |
 | [Explicit publication](architecture.md#agreed-explicit-publication) | The handler visibly stages publication and saves once. Shared mappings keep state, Outbox and EventLog atomic. Delivery can repeat. The Inbox and business constraints address different sources of duplicates. |
-| [One early draft PR per task](memory.md#agreed-git-and-pr-workflow) | The owner can inspect progress from the first commit. A draft grants no merge authority. Keep those PRs separate from the single course submission. |
+| [Automatic internal merges and one external PR per request](memory.md#agreed-git-and-pr-workflow) | Dependent tasks inherit accepted work on `factory/work-in-progress` for a new project or `factory/<feature-name>` or `factory/<task-id>` in an existing repository. The owner approves the exact final SHA before the external merge. |
 | [Factory Control Room](course.md#4-choose-a-reference-deliberately) | Adapt the MIT frontend and keep its notice. Build the C# controller independently so the work-capable factory avoids the noncommercial reference engine. |
 
 ## Before any live product run

@@ -16,6 +16,9 @@ public abstract class PostgresFixture : PostgresScenario
             CREATE TABLE fixture.attempts ("Id" uuid PRIMARY KEY, "Completed" boolean NOT NULL);
             CREATE TABLE fixture.requests (attempt_id uuid PRIMARY KEY, sha text NOT NULL);
             CREATE TABLE fixture.deliveries (message_id uuid NOT NULL);
+            INSERT INTO infrastructure.outbox_routes (source_module, event_type, event_version, handler_id)
+            VALUES ('Execution', 'AttemptCompleted', 1, 'workflow.verify'),
+                   ('Execution', 'AttemptCompleted', 1, 'observer');
             """);
     }
 

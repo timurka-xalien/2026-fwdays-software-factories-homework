@@ -2,7 +2,7 @@
 
 **Agreed scope.** Build a reusable C# library and a thin Windows console application for bidirectional Russian ↔ English conversion of the last word. The library owns conversion, and the CLI handles input and output. An independent checker can exercise the executable directly.
 
-The task card is still a draft. No agent run has been approved.
+The owner approved the Step 3 [C#](KBD-01-CSharp.md) and [Python](KBD-01-Python.md) runs through the local factory on 26 December 2026. Further live runs, remote publication and the course submission need separate approval.
 
 This is a small, controlled first product. The library keeps the conversion rule reusable for the later desktop app. A plain-text CLI lets a checker compare exact results without shell argument escaping, global keyboard hooks or access to a user's typed text.
 
@@ -80,6 +80,6 @@ Use `Ghbdtn` → `Привет` as a public smoke test. Give an independent chec
 
 These are public examples. Keep any future private cases outside the repository and the coding agent's context.
 
-## Before the first run
+## Evidence for the course
 
-Complete the [course task card](../task-template.md) with the approved version, base commit, edit permissions, verification command, evidence, budget, stop conditions and decision owners.
+The [C#](KBD-01-CSharp.md) and [Python](KBD-01-Python.md) task cards record the scope and limits of both live runs. Step 3 uses the project's own commands. The [course task card](../task-template.md) and proof of rejection of the control defect remain separate work.

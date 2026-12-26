@@ -1,6 +1,8 @@
 # Project memory
 
-**Resume here.** The owner changed the priorities on 25 December 2026. Follow the [direction](#direction-set-by-the-owner--25-december-2026) and the rewritten [plan](plan.md). The old Step 9 stops at 9o. [Step 1 of the plan](#plan-step-1--any-project--25-december-2026) is done. [Step 2](#plan-step-2--real-agent--25-december-2026) is done, and proven on a real model on Windows. [Step 3](#plan-step-3--the-full-loop--26-december-2026) is built and tested with the stand-in. Next is its proof on a real model, which needs the owner's go-ahead.
+**Resume here.** Follow the [direction](#direction-set-by-the-owner--25-december-2026) and [plan](plan.md). The old Step 9 stops at 9o. Steps 1 to 3 are complete. The [Python run](KBD-01-Python.md) exposed a delivery issue that is now fixed. [Next session](#next-session) starts Step 4.
+
+**Update on 26 December 2026.** The owner agreed to [automatic internal merges and one external PR per top-level request](#agreed-git-and-pr-workflow). Step 7.5 adds local integration. Step 13 adds external delivery.
 
 ## Direction set by the owner · 25 December 2026
 
@@ -125,7 +127,9 @@ See [run history](run-history.md) for course evidence and the proposed recovery 
 
 ## Agreed workspace strategy
 
-Use linked Git worktrees from the first version. Keep agent edits separate from the owner's checkout. Worktrees share branch references and, by default, repository configuration. Enforce access to Git metadata, other workspaces and independent checks separately. See [Git worktree sharing rules](https://git-scm.com/docs/git-worktree#_refs).
+**Current policy.** Give each task its own clone and reuse it across attempts. From Step 7.5, start each task from the [integration branch](plan.md#task-merges-and-delivery) for its top-level request.
+
+**Earlier rehearsal.** The original implementation used linked Git worktrees. Worktrees share branch references and, by default, repository configuration. See [Git worktree sharing rules](https://git-scm.com/docs/git-worktree#_refs).
 
 - Keep one implementation worktree and task branch across attempts, agent changes, pauses and review. Retain failed and cancelled work for inspection. Merged tasks are eligible for cleanup.
 - An authorized retry [continues in place](run-history.md#agreed-recovery-of-uncommitted-edits). Preserve staged, unstaged and untracked files for the next agent to inspect. Skip automatic snapshots and checkpoint commits.
@@ -135,10 +139,14 @@ The owner chose a factory-owned .NET build and exact output check for the Step 8
 
 ## Agreed Git and PR workflow
 
-- Agents use Git directly in their assigned worktree and commit to the assigned task branch. Skip custom Git wrappers for the initial version.
-- Use one early draft PR per task. After the first commit, the agent pushes its task branch to the authorized project remote and opens the draft. Later pushes update the same PR. This timing is fixed. Do not add a PR timing setting.
-- The draft can contain unverified work. Verify the exact candidate SHA independently. A new commit needs fresh evidence. Opening a draft grants no merge or release authority.
-- Keep routine project PRs separate from the [single upstream homework submission](../assignment.md). The instructor's repository is not a target for automatic task PRs.
+**Agreed on 26 December 2026.** [Task merges and delivery](plan.md#task-merges-and-delivery) supersedes the earlier rule to open a draft PR after each internal task's first commit.
+
+- Use `factory/work-in-progress` in a new project's own repository. In an existing repository, use `factory/<feature-name>` or `factory/<task-id>` for each top-level request. All subtasks of that request share the integration branch.
+- **Step 7.5.** Agents commit in their own clones. The controller automatically merges the checked and reviewed result locally once any required human approval is in place. If the branch moves, recheck the combined result and renew approvals for the new SHA. Dependent tasks use the integrated commit.
+- **Step 13.** Keep one external PR per top-level request. Publishing requires permission. Only the controller may merge the PR after the owner approves the exact final SHA. Release is a separate decision.
+- Keep project PRs separate from the [single upstream homework submission](../assignment.md).
+
+**Earlier push and draft recovery rehearsals.** The following decisions describe the original per-task experiments.
 
 The owner chose to verify an eligible local candidate when the remote task branch is unchanged, including a first push where the branch is still absent. Record publication as unconfirmed. Recovery must leave the remote untouched. An unreadable remote or unexpected change requires review.
 
@@ -456,8 +464,20 @@ Choices made while building, not discussed with the owner: tasks have their own 
 
 Verified on 26 December 2026 with the stand-in. The build had zero warnings and errors. All 170 tests passed on Windows with disposable PostgreSQL: 168 in one full run, then two rehearsal tests after their event receipt counts were narrowed to their own handler, since `CandidateChecked` now has two. The README commands ran in Windows PowerShell 5.1 against a built controller: the first commit failed the check, the second passed, Russian text arrived intact and the source was untouched.
 
-Not shown: a real model, Linux (no OS-specific code changed), a subscription that runs out, a commit that cannot be judged, a time limit inside a task, or two controllers moving the same task.
+**Live C# proof on Windows, 26 December 2026.** With the owner's approval, the factory ran [KBD-01](KBD-01-CSharp.md) via HTTP using the local PostgreSQL database and Claude Haiku 5.5 on subscription. The controller applied two pending migrations. One attempt produced `4ced0cd`. The factory and a separate checkout each passed 190 tests. All 24 distinct public examples matched the CLI bytes. A separate probe raised an open question about punctuation distance across emoji. The local base stayed unchanged.
+
+**Live Python proof on Windows, 26 December 2026.** The owner approved the second run. [Python](KBD-01-Python.md) produced `65ec71d` in one attempt. All 48 tests passed, including one metadata test added because empty discovery exits with code 5. Both CLIs passed all 24 distinct public examples. The extra emoji probe confirmed the implementations measure punctuation distance differently.
+
+The Python task reached `Done` after [manual redelivery](KBD-01-Python.md#why-the-task-needed-recovery) of one missed verification event. The likely cause is two controller versions consuming the same outbox. The task handler validated the original report. The temporary controller was stopped after verification. The older service was left running.
+
+Neither live run exercised repair, exhausted subscription, inconclusive verification or timeout. Step 3 was tested on Windows. No OS-specific factory code changed.
+
+## Missing handler receipts · 26 December 2026
+
+The [dispatcher](architecture.md#step-4-delivery-behavior) now finds acknowledged messages missing a current handler's receipt. The original message goes through the normal transactional inbox. Completed handlers keep their receipts and the missing handler still checks evidence. No schema change or manual requeue is required. New or renamed handler IDs catch up on retained messages for their contract. Polling cost grows with retained history.
+
+The new two-controller regression failed before the fix and passed afterwards. The [HTTP regression](../README.md#check-event-delivery) recreated the Python incident with a stand-in and reached `Done` with one run, one report, one verification event and two handler receipts. Release built on Windows with zero warnings and errors. All 52 offline tests passed. A separate disposable PostgreSQL run passed 30 selected tests covering messaging, architecture, HTTP tasks and pinned verification. These runs overlap. The full database suite and another paid run were not performed.
 
 ## Next session
 
-Prove Step 3 on a real model after the owner's go-ahead: the converter in C#, then from the same request in a second language. Each starting repository holds only build files that pass their checks. The request text contains some of the [KBD-01](KBD-01.md) examples. Keep the converter for the factory to implement. Then Step 4, the setup agent.
+Step 4 is the setup agent. Use a rebuilt controller to pick up the dispatcher fix. The proposed Unicode distance unit is code points, pending owner confirmation.

@@ -54,6 +54,9 @@ public class DeliveryTests : PostgresFixture
         await using var read = OpenContext();
         Assert.True((await read.Attempts.SingleAsync()).Completed);
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.outbox"));
+        Assert.Equal(2, await CountAsync("""
+            SELECT count(*) FROM infrastructure.outbox_deliveries WHERE delivered_at IS NULL
+            """));
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.event_log"));
         var matches = await read.Database.SqlQuery<bool>($"""
             SELECT (to_jsonb(o) - 'dispatched_at') = to_jsonb(e)
@@ -74,7 +77,123 @@ public class DeliveryTests : PostgresFixture
         await using var read = OpenContext();
         Assert.False((await read.Attempts.SingleAsync()).Completed);
         Assert.Equal(0, await CountAsync("SELECT count(*) FROM infrastructure.outbox"));
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM infrastructure.outbox_deliveries"));
         Assert.Equal(0, await CountAsync("SELECT count(*) FROM infrastructure.event_log"));
+    }
+
+    [PostgresFact]
+    public async Task Idle_poll_only_reads_pending_deliveries_with_a_large_completed_history()
+    {
+        await ExecuteAsync("""
+            INSERT INTO infrastructure.outbox
+                (message_id, source_module, event_type, event_version, project_id, correlation_id,
+                 occurred_at, payload, dispatched_at)
+            SELECT gen_random_uuid(), 'Execution', 'AttemptCompleted', 1, gen_random_uuid(),
+                   gen_random_uuid(), now(), '{}', now()
+            FROM generate_series(1, 5000);
+            UPDATE infrastructure.outbox_deliveries SET delivered_at = now();
+            ANALYZE infrastructure.outbox_deliveries;
+            """);
+        Assert.Equal(10000, await CountAsync("SELECT count(*) FROM infrastructure.outbox_deliveries"));
+        await using var db = OpenContext();
+        var plan = await db.Database.SqlQueryRaw<string>("""
+            EXPLAIN (ANALYZE, COSTS OFF)
+            SELECT message_id, handler_id, occurred_at, delivered_at FROM infrastructure.outbox_deliveries
+            WHERE delivered_at IS NULL ORDER BY occurred_at, message_id, handler_id LIMIT 50
+            """).ToListAsync();
+        Assert.Contains("ix_outbox_deliveries_pending", string.Join('\n', plan));
+
+        // A dispatcher that checks receipts or loads old payloads would block behind these locks.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            LOCK TABLE infrastructure.outbox, infrastructure.inbox IN ACCESS EXCLUSIVE MODE
+            """);
+        await DispatchAsync().WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [PostgresFact]
+    public async Task Changing_routes_only_changes_the_recipients_of_future_messages()
+    {
+        var first = await PublishAsync();
+        await ExecuteAsync("""
+            UPDATE infrastructure.outbox_routes SET handler_id = 'new.observer' WHERE handler_id = 'observer'
+            """);
+        var second = await PublishAsync();
+
+        static void Register(IServiceCollection services)
+        {
+            services.AddEventHandler<AttemptCompleted, TestDbContext, RequestVerification>("workflow.verify");
+            services.AddEventHandler<AttemptCompleted, TestDbContext, RecordDelivery>("observer");
+            services.AddEventHandler<AttemptCompleted, TestDbContext, RecordDelivery>("new.observer");
+        }
+        await DispatchAsync(Register);
+        await DispatchAsync(Register);
+
+        await using var db = OpenContext();
+        var observers = await db.Database.SqlQuery<Guid>($"""
+            SELECT message_id AS "Value" FROM infrastructure.inbox
+            WHERE handler_id IN ('observer', 'new.observer') ORDER BY handler_id DESC
+            """).ToListAsync();
+        Assert.Equal([first, second], observers);
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM fixture.deliveries"));
+        Assert.Equal(4, await CountAsync("SELECT count(*) FROM infrastructure.outbox_deliveries WHERE delivered_at IS NOT NULL"));
+    }
+
+    [PostgresFact]
+    public async Task A_new_controller_delivers_only_the_missing_handler_after_an_older_one_acknowledged()
+    {
+        await PublishAsync();
+        await DispatchAsync(services =>
+            services.AddEventHandler<AttemptCompleted, TestDbContext, RecordDelivery>("observer"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.outbox WHERE dispatched_at IS NULL"));
+        Assert.Equal(1, await CountAsync("""
+            SELECT count(*) FROM infrastructure.outbox_deliveries
+            WHERE handler_id = 'workflow.verify' AND delivered_at IS NULL
+            """));
+        // Even a pre-migration binary updating the summary cannot close the second delivery.
+        await ExecuteAsync("UPDATE infrastructure.outbox SET dispatched_at = now()");
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.inbox"));
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM fixture.requests"));
+
+        // The current controller also knows workflow.verify. Neither a restart nor a second poll
+        // should be able to repeat the observer's non-idempotent insert.
+        await DispatchAsync();
+        await DispatchAsync();
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM fixture.requests"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM fixture.deliveries"));
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM infrastructure.inbox"));
+        Assert.Equal(2, await CountAsync("""
+            SELECT count(*) FROM infrastructure.outbox_deliveries WHERE delivered_at IS NOT NULL
+            """));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.event_log"));
+    }
+
+    [PostgresFact]
+    public async Task A_retired_receipt_does_not_hide_a_failed_delivery_to_the_current_handler()
+    {
+        await ExecuteAsync("""
+            INSERT INTO infrastructure.outbox_routes VALUES ('Execution', 'AttemptCompleted', 1, 'retired')
+            """);
+        await PublishAsync();
+        await DispatchAsync(services =>
+        {
+            services.AddEventHandler<AttemptCompleted, TestDbContext, RecordDelivery>("observer");
+            services.AddEventHandler<AttemptCompleted, TestDbContext, RecordDelivery>("retired");
+        });
+        await ExecuteAsync("""
+            DELETE FROM infrastructure.outbox_routes WHERE handler_id = 'retired';
+            ALTER TABLE fixture.requests ADD CONSTRAINT fail_request CHECK (false);
+            """);
+        await DispatchAsync();
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM fixture.requests"));
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM infrastructure.inbox"));
+
+        await ExecuteAsync("ALTER TABLE fixture.requests DROP CONSTRAINT fail_request");
+        await Task.WhenAll(DispatchAsync(), DispatchAsync());
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM fixture.requests"));
+        Assert.Equal(2, await CountAsync("SELECT count(*) FROM fixture.deliveries"));
+        Assert.Equal(3, await CountAsync("SELECT count(*) FROM infrastructure.inbox"));
+        Assert.Equal(0, await CountAsync("SELECT count(*) FROM infrastructure.outbox_deliveries WHERE delivered_at IS NULL"));
     }
 
     [PostgresFact]
@@ -84,6 +203,7 @@ public class DeliveryTests : PostgresFixture
         await ExecuteAsync("ALTER TABLE infrastructure.outbox ADD CONSTRAINT lose_ack CHECK (dispatched_at IS NULL)");
         var error = await Assert.ThrowsAsync<PostgresException>(() => DispatchAsync());
         Assert.Equal("lose_ack", error.ConstraintName);
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.outbox_deliveries WHERE delivered_at IS NULL"));
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM infrastructure.outbox WHERE dispatched_at IS NULL"));
         Assert.Equal(2, await CountAsync("SELECT count(*) FROM infrastructure.inbox"));
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM fixture.requests"));
@@ -111,6 +231,9 @@ public class DeliveryTests : PostgresFixture
             services.AddEventHandler<AttemptCompleted, TestDbContext, PublishFollowUp>("workflow.publish");
             services.AddEventHandler<AttemptCompleted, TestDbContext, RequestVerification>("workflow.verify");
         }
+        await ExecuteAsync("""
+            UPDATE infrastructure.outbox_routes SET handler_id = 'workflow.publish' WHERE handler_id = 'observer'
+            """);
         var original = await PublishAsync();
         await ExecuteAsync("""
             ALTER TABLE infrastructure.event_log ADD CONSTRAINT fail_follow_up
@@ -171,16 +294,21 @@ public class DeliveryTests : PostgresFixture
     }
 
     [PostgresFact]
-    public async Task Unhandled_versions_stay_pending_without_blocking_a_later_page()
+    public async Task Unhandled_versions_stay_pending_when_a_page_splits_two_handlers_for_one_message()
     {
+        await ExecuteAsync("""
+            INSERT INTO infrastructure.outbox_routes VALUES ('Execution', 'AttemptCompleted', 2, 'observer')
+            """);
         await using var db = OpenContext();
-        for (var i = 0; i < 50; i++)
+        for (var i = 0; i < 49; i++)
             EventWriter.StageForPublication(db, new AttemptCompletedV2(completion.CandidateSha), context);
         await db.SaveChangesAsync();
         await PublishAsync();
         await DispatchAsync();
-        Assert.Equal(50, await CountAsync("SELECT count(*) FROM infrastructure.outbox WHERE dispatched_at IS NULL"));
+        Assert.Equal(49, await CountAsync("SELECT count(*) FROM infrastructure.outbox WHERE dispatched_at IS NULL"));
+        Assert.Equal(49, await CountAsync("SELECT count(*) FROM infrastructure.outbox_deliveries WHERE delivered_at IS NULL"));
         Assert.Equal(1, await CountAsync("SELECT count(*) FROM fixture.deliveries"));
+        Assert.Equal(1, await CountAsync("SELECT count(*) FROM fixture.requests"));
     }
 
     [PostgresFact]

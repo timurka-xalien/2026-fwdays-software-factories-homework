@@ -2,7 +2,7 @@
 
 We are building a C# factory that can delegate a change, check the result independently and pause for a human decision. The first milestone is a reproducible change to a small product. The long-term goal is a tool we can trust with personal and professional projects.
 
-**Plan Step 3 · The full loop.** [Send a task over HTTP](#take-a-task-to-a-verified-commit) and the factory checks the unchanged project, has an agent do the work, judges the exact commit and sends a failure back to an agent. It has run with a stand-in agent only. The sections from [event delivery](#check-event-delivery) to [project verification](#check-project-verification) reproduce the earlier rehearsals.
+**Plan Step 3 · The full loop.** [Send a task over HTTP](#take-a-task-to-a-verified-commit) and the factory checks the unchanged project, has an agent do the work, judges the exact commit and sends a failure back to an agent. Claude completed [C#](docs/KBD-01-CSharp.md) and [Python](docs/KBD-01-Python.md) in one attempt each. The dispatcher now recovers the [missing receipt observed in Python](docs/KBD-01-Python.md#why-the-task-needed-recovery) automatically. The stand-in exercised automatic repair. The sections from [event delivery](#check-event-delivery) to [project verification](#check-project-verification) reproduce the earlier rehearsals.
 
 - [Implementation handoff](docs/handoff.md) gives the next session a starting point, the proposed sequence and the reasons behind key decisions.
 - [Plan to finish](docs/plan.md) proposes the remaining steps for the whole factory, with the homework last, and lists the decisions they need.
@@ -64,7 +64,7 @@ dotnet build Factory.slnx
 dotnet test Factory.slnx --no-build
 ```
 
-Expect 37 passing cases offline with Git on PATH, including ten [KBD-01 checker tests](#check-the-kbd-01-contract). Each visibility test checks that it selected the module's internal context. The 94 [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
+Expect 52 passing cases offline with Git on PATH, including the [KBD-01 checker tests](#check-the-kbd-01-contract). Each visibility test checks that it selected the module's internal context. The 121 [database tests](#check-event-delivery) are skipped outside the PostgreSQL rehearsal.
 
 To reproduce the control failure, change [StartAttemptHandler](src/Factory.Module.Execution/Features/StartAttempt/StartAttemptHandler.cs) from `internal` to `public` and rerun **both** commands. The build succeeds and the Execution case reports `Factory.Module.Execution.Features.StartAttempt.StartAttemptHandler is public`. Restore `internal` and rerun both commands. Using `--no-build` alone after editing would test stale binaries.
 
@@ -96,13 +96,20 @@ dotnet build Factory.slnx
 pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -IncludeTests
 ```
 
-Expect 131 passes with no skips across Architecture (9), Messaging (8), Projects (7) and Workflow (107). The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
+The older `-IncludeMessaging` switch remains an alias. [DeliveryTests](tests/Factory.MessagingTests/DeliveryTests.cs) uses a [test module](tests/Factory.MessagingTests/TestModule.cs) to simulate an attempt producing a candidate for verification.
+
+To reproduce the [Python run's missed receipt](docs/KBD-01-Python.md#why-the-task-needed-recovery) without a model, run the messaging tests and the HTTP regression after building. The latter recreates the older controller's acknowledgement and verifies that the task reaches `Done` with one run and one report.
+
+```powershell
+pwsh -NoProfile -File ./tests/Test-Migrations.ps1 -TestFilter "FullyQualifiedName~DeliveryTests|FullyQualifiedName~A_check_acknowledged_by_the_old_controller"
+```
 
 | Interruption or duplicate | Check after recovery |
 | --- | --- |
 | EventLog constraint fails at commit | The attempt remains incomplete and both event tables stay empty. A retry writes matching records. |
 | Handler fails to save a follow-up | That handler loses its receipt, effect and event together. The other handler's receipt survives. |
 | Both handlers commit but Outbox acknowledgement fails | A fresh dispatcher sees two receipts and leaves one verification request and one history entry. |
+| An older controller acknowledges a message after only one handler commits | The current controller finds the missing receipt and runs the remaining handler. The original handler's effect and the event history stay unchanged. |
 | Two simultaneous deliveries, then a different message about the same attempt | Each handler runs once per message. The fixture's business constraint allows only one automatic request per attempt. |
 | Fifty events with an unknown version precede a supported event | The unsupported messages remain pending. The next page still runs. |
 | An update, deletion or truncation targets the EventLog | PostgreSQL rejects the statement. |
@@ -522,13 +529,15 @@ A task is written text for one project. The factory works through these stages. 
 | Checks | The project's commands run on the exact commit in a fresh clone |
 | Done | The commit passed. It is kept, not merged |
 
+[Step 7.5](docs/plan.md#task-merges-and-delivery) will add automatic local merges so dependent tasks inherit accepted work. Step 13 will deliver one external PR per top-level request, with your approval of the exact final commit before merge.
+
 An unfinished run or a failed check goes to the next attempt, in the same clone, with a description of what was wrong. After 3 attempts, the default, the task asks you. One task is worked on at a time.
 
 **Done means the project's own build and tests pass, not that the result does what you asked.** The tests that run are the ones in the agent's commit. Holdout tests and review by another model come with later steps of the [plan](docs/plan.md#steps).
 
 **This calls a paid model and lets it run any command with your user rights**, as [below](#give-an-agent-a-task). The API has no login and answers only this computer.
 
-Start the controller. It creates its database on first start. See [the database](#set-up-a-permanent-database).
+Start the controller. It creates its database on first start. See [the database](#set-up-a-permanent-database). A current controller [recovers missing receipts](#check-event-delivery) even if an older controller acknowledged the event first.
 
 ```powershell
 dotnet build Factory.slnx
